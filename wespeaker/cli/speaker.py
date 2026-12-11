@@ -45,6 +45,25 @@ _HUB_PREPROCESSING_PRESETS: Dict[str, Tuple[bool, str]] = {
 }
 
 
+def _load_audio(audio_path: str,
+                normalize: bool = True) -> Tuple[torch.Tensor, int]:
+    """Load an audio file into a ``[C, T]`` tensor, falling back to soundfile.
+
+    Handles torchaudio >= 2.9 environments where ``torchaudio.load`` requires
+    ``torchcodec`` by transparently falling back to ``soundfile``.
+    """
+    try:
+        return torchaudio.load(audio_path, normalize=normalize)
+    except (ImportError, RuntimeError):
+        import soundfile as sf
+
+        dtype = 'float32' if normalize else 'int16'
+        data, sample_rate = sf.read(audio_path, dtype=dtype, always_2d=True)
+        # sf.read returns (T, C); transpose to (C, T) matching torchaudio.load
+        pcm = torch.from_numpy(np.ascontiguousarray(data.T))
+        return pcm, int(sample_rate)
+
+
 def _to_mono_float(pcm: torch.Tensor) -> torch.Tensor:
     """Convert waveform tensor to 2D mono float32 ``[1, T]``."""
     if pcm.dim() == 1:
@@ -226,8 +245,8 @@ class Speaker:
             1D CPU ``torch.Tensor`` of shape ``(embed_dim,)``, or ``None`` if
             VAD is enabled and no speech segments are detected.
         """
-        pcm, sample_rate = torchaudio.load(audio_path,
-                                           normalize=self.wavform_norm)
+        pcm, sample_rate = _load_audio(audio_path,
+                                       normalize=self.wavform_norm)
         return self.extract_embedding_from_pcm(pcm, sample_rate)
 
     def extract_embedding_from_pcm(
@@ -373,9 +392,17 @@ class Speaker:
                 f"'{self.model.frontend_type}'."
             )
         from silero_vad import get_speech_timestamps
-        from wespeaker.diar.umap_clusterer import cluster
+        try:
+            from wespeaker.diar.umap_clusterer import cluster
+        except ImportError:
+            logger.warning(
+                "umap-learn / hdbscan not installed; falling back to "
+                "spectral clustering for diarization."
+            )
+            from wespeaker.diar.spectral_clusterer import cluster
 
-        pcm_raw, sample_rate = torchaudio.load(audio_path, normalize=False)
+        pcm_raw, sample_rate = _load_audio(audio_path,
+                                           normalize=self.wavform_norm)
         vad_wav = _to_vad_normalized_wav(pcm_raw)
         if sample_rate != 16000:
             vad_wav = torchaudio.transforms.Resample(
@@ -429,7 +456,18 @@ class Speaker:
 
         # 4. Cluster
         subseg2label = []
-        labels = cluster(embeddings)
+        try:
+            labels = cluster(embeddings)
+        except ImportError as exc:
+            logger.warning(
+                "UMAP/HDBSCAN clustering unavailable (%s); falling back to "
+                "spectral clustering.",
+                exc,
+            )
+            from wespeaker.diar.spectral_clusterer import (
+                cluster as spectral_cluster,
+            )
+            labels = spectral_cluster(embeddings)
         for (_subseg, _label) in zip(subsegs, labels):
             begin_ms, _, begin_frames, end_frames = _subseg.split('-')
             begin = (int(begin_ms) +

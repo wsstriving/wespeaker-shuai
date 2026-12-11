@@ -31,6 +31,10 @@ logger = logging.getLogger(__name__)
 
 _DEFAULT_TIMEOUT = 60
 _CHUNK_SIZE = 1024 * 1024  # 1 MiB
+_MODELSCOPE_RESOLVE_BASE = (
+    "https://www.modelscope.cn/datasets/wenet/"
+    "wespeaker_pretrained_models/resolve/master"
+)
 _MODELSCOPE_TREE_URL = (
     "https://modelscope.cn/api/v1/datasets/wenet/"
     "wespeaker_pretrained_models/oss/tree"
@@ -219,6 +223,17 @@ class Hub(object):
         os.makedirs(model_dir, exist_ok=True)
         if {"avg_model.pt", "config.yaml"}.issubset(set(os.listdir(model_dir))):
             return model_dir
+
+        direct_url = f"{_MODELSCOPE_RESOLVE_BASE}/{model}"
+        try:
+            download(direct_url, model_dir)
+            return model_dir
+        except requests.RequestException as exc:
+            logger.warning(
+                "Direct ModelScope download failed (%s); falling back to "
+                "legacy tree API.",
+                exc,
+            )
 
         response = requests.get(_MODELSCOPE_TREE_URL, timeout=_DEFAULT_TIMEOUT)
         response.raise_for_status()
