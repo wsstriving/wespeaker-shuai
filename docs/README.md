@@ -1,18 +1,24 @@
-# Basic Documents for WeSpeaker
+# WeSpeaker Documentation Index
 
-This directory includes the basic documents for wespeaker, including
+This directory contains the documentation and tutorials for WeSpeaker:
 
-- [SV Tutorial on VoxCeleb v2 (Supervised)](https://github.com/wenet-e2e/wespeaker/blob/master/docs/vox.md)
-- [SV Tutorial on VoxCeleb v3 (Self-Supervised-DINO)](https://github.com/wenet-e2e/wespeaker/blob/master/docs/vox_ssl.md)
-- [Diarization Tutorial on VoxConverse v2](https://github.com/wenet-e2e/wespeaker/blob/master/docs/voxconverse_diar.md)
-- [Suggested papers for speaker embedding learning](https://github.com/wenet-e2e/wespeaker/blob/master/docs/speaker_recognition_papers.md)
-- [Provided pretrained models](https://github.com/wenet-e2e/wespeaker/blob/master/docs/pretrained.md)
-- [Off-the-shelf Usages: from Command Line or Python Code](https://github.com/wenet-e2e/wespeaker/blob/master/docs/python_package.md)
-- [How to contribute to Wespeaker](https://github.com/wenet-e2e/wespeaker/blob/master/docs/contribute.md)
+- [Off-the-Shelf Usage: Command Line & Python API](python_package.md)
+- [Architecture & Developer Guide](architecture.md)
+- [Pretrained Models](pretrained.md)
+- [Runtime & Deployment (ONNXRuntime, MNN, Triton)](runtime.md)
+- [SV Tutorial on VoxCeleb v2 (Supervised)](vox.md)
+- [SV Tutorial on VoxCeleb v3 (Self-Supervised DINO)](vox_ssl.md)
+- [Diarization Tutorial on VoxConverse v2](voxconverse_diar.md)
+- [Suggested Papers for Speaker Embedding Learning](speaker_recognition_papers.md)
+- [Papers Using WeSpeaker](papers_using_wespeaker.md)
+- [Contributing to WeSpeaker](contribute.md)
+- [NCMMSC Tutorial on Speaker Representation Learning (slides)](https://wsstriving.github.io/talk/ncmmsc_slides_shuai.pdf)
 
-- [NCMMSC Tutorial on speaker representation learning \[slides\]](https://wsstriving.github.io/talk/ncmmsc_slides_shuai.pdf)
+## Building Docs Locally
 
-## ToDo List (possible)
-
-- [ ] Chinese HandBooks
-- [ ] Introduction in Video
+```sh
+cd docs
+pip install -r requirements.txt
+make api
+make html
+```

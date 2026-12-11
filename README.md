@@ -1,10 +1,11 @@
 # WeSpeaker
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-brightgreen.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Python-Version](https://img.shields.io/badge/Python-3.8%7C3.9-brightgreen)](https://github.com/wenet-e2e/wespeaker)
+[![Python-Version](https://img.shields.io/badge/Python-3.8--3.12-brightgreen)](https://github.com/wenet-e2e/wespeaker)
 
 [**Roadmap**](ROADMAP.md)
-| [**Docs**](http://wenet.org.cn/wespeaker)
+| [**Docs**](https://wenet.org.cn/wespeaker)
+| [**Architecture**](docs/architecture.md)
 | [**Paper**](https://arxiv.org/abs/2210.17016)
 | [**Runtime**](https://github.com/wenet-e2e/wespeaker/tree/master/runtime)
 | [**Pretrained Models**](docs/pretrained.md)
@@ -62,7 +63,9 @@ conda install -c conda-forge sox
 pip install -r requirements.txt
 # visdom (dep of torchnet) needs pkg_resources at build time, bypass pip build isolation to use the existing setuptools
 pip install --no-build-isolation torchnet==0.0.4
-pre-commit install  # for clean and tidy code
+pip install -e ".[dev]"  # editable install with pytest & flake8
+pre-commit install       # for clean and tidy code
+PYTHONPATH=. pytest -v   # run unit & compatibility tests
 ```
 
 ## 🔥 News
@@ -104,7 +107,7 @@ pre-commit install  # for clean and tidy code
 
 ## Discussion
 
-For Chinese users, you can scan the QR code on the left to follow our offical account of `WeNet Community`.
+For Chinese users, you can scan the QR code on the left to follow our official account of `WeNet Community`.
 We also created a WeChat group for better discussion and quicker response. Please scan the QR code on the right to join the chat group.
 | <img src="https://github.com/wenet-e2e/wenet-contributors/blob/main/wenet_official.jpeg" width="250px"> | <img src="https://github.com/wenet-e2e/wenet-contributors/blob/main/wespeaker/wangshuai.jpg" width="250px"> |
 | ---- | ---- |

@@ -3,10 +3,11 @@
    You can adapt this file completely to your liking, but it should at least
    contain the root `toctree` directive.
 
-Welcome to Wespeaker's documentation!
+Welcome to WeSpeaker's Documentation!
 =====================================
 
-Wespeaker is an Research and Production Oriented Speaker Verification, Recognition and Diarization Toolkit.
+WeSpeaker is a Research and Production Oriented Speaker Verification,
+Recognition, and Diarization Toolkit.
 
 .. toctree::
    :maxdepth: 2
@@ -16,6 +17,7 @@ Wespeaker is an Research and Production Oriented Speaker Verification, Recogniti
    ./train.rst
    ./pretrained.md
    ./runtime.md
+   ./architecture.md
    ./reference.rst
    ./contribute.md
 

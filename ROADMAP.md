@@ -21,7 +21,7 @@ This is the roadmap for wespeaker version 2.0.
         - [ ] SRE18
   - [ ] Documents
     - [ ] Speaker embedding learning basics
-    - [ ] Core code explanation
+    - [x] Core code explanation ([Architecture & Developer Guide](docs/architecture.md))
     - [x] Step-by-step tutorials
       - [x] VoxCeleb Supervised
       - [x] VoxCeleb Self-supervised
@@ -66,21 +66,28 @@ This is the roadmap for wespeaker version 1.0.
     - [x] [ECAPA_TDNN](https://arxiv.org/pdf/2005.07143.pdf)
     - [x] [RepVGG](https://arxiv.org/pdf/2101.03697.pdf)
     - [x] [CAM++](https://arxiv.org/pdf/2303.00332.pdf)
-    - [x] [ERes2Net](https://arxiv.org/pdf/2305.12838.pdf)
+    - [x] [Res2Net](https://arxiv.org/abs/1904.01169) & [ERes2Net](https://arxiv.org/pdf/2305.12838.pdf)
     - [x] [Gemini-dfresnet](https://arxiv.org/abs/2312.03620)
+    - [x] [SimAM-ResNet (VoxBlink2)](https://arxiv.org/abs/2407.11510)
+    - [x] [ReDimNet](https://arxiv.org/abs/2407.18223) & [ReDimNet2](https://arxiv.org/abs/2603.11841)
+    - [x] [Whisper-PMFA](https://arxiv.org/pdf/2408.15585) & [W2V-BERT2-LoRA-Adapter-MFA](https://www.arxiv.org/pdf/2510.04213)
+    - [x] [Xi-vector](https://arxiv.org/abs/2203.16807) & [U³-xi](https://arxiv.org/abs/2601.15719)
 * Pooling Functions
     - [x] TAP(mean) / TSDP(std) / TSTP(mean+std)
         - Comparison of mean/std pooling can be found in [shuai_iscslp](https://x-lance.sjtu.edu.cn/en/papers/2021/iscslp21_shuai_1_.pdf), [anna_arxiv](https://arxiv.org/pdf/2203.10300.pdf)
-    - [x] Attentive Statistics Pooling (ASTP)
-        - Mainly for ECAPA_TDNN
-    - [x] Multi-Query and Multi-Head Attentive Statistics Pooling (MQMHASTP)
+    - [x] Attentive Statistics Pooling (ASTP / ASP)
+        - Mainly for ECAPA_TDNN, SimAM-ResNet, and W2V-BERT2
+    - [x] Multi-Query and Multi-Head Attentive Statistics Pooling (MHASTP / MQMHASTP)
         - Details can be found in [MQMHASTP](https://arxiv.org/pdf/2110.05042.pdf)
+    - [x] Bayesian / Uncertainty-Aware Pooling (XI / U³-xi)
 * Criteria
     - [x] Softmax
     - [x] [Sphere (A-Softmax)](https://www.researchgate.net/publication/327389164)
     - [x] [Add_Margin (AM-Softmax)](https://arxiv.org/pdf/1801.05599.pdf)
     - [x] [Arc_Margin (AAM-Softmax)](https://arxiv.org/pdf/1801.07698v1.pdf)
     - [x] [Arc_Margin+Inter-topk+Sub-center](https://arxiv.org/pdf/2110.05042.pdf)
+    - [x] [Arc_Margin Uncertainty (U³-xi)](https://arxiv.org/abs/2601.15719)
+    - [x] [Hyperbolic AM-Softmax (HAM-Softmax)](https://arxiv.org/abs/2601.19709)
     - [x] [SphereFace2](https://ieeexplore.ieee.org/abstract/document/10094954)
 * Scoring
     - [x] Cosine

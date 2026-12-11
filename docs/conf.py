@@ -12,7 +12,16 @@
 import os
 import sys
 
+from pathlib import Path
+
 sys.path.insert(0, os.path.abspath('..'))
+
+_version_ns = {}
+exec(
+    (Path(__file__).resolve().parent.parent / 'wespeaker' / '_version.py')
+    .read_text(encoding='utf-8'),
+    _version_ns,
+)
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -20,7 +29,27 @@ sys.path.insert(0, os.path.abspath('..'))
 project = 'wespeaker'
 copyright = '2024, wespeaker-team'
 author = 'wespeaker-team'
-release = '1.2.0'
+release = _version_ns['__version__']
+
+# Mock heavy optional ML dependencies during Sphinx doc builds
+autodoc_mock_imports = [
+    'torch',
+    'torchaudio',
+    'torchnet',
+    'onnxruntime',
+    'silero_vad',
+    's3prl',
+    'whisper',
+    'transformers',
+    'peft',
+    'accelerate',
+    'umap',
+    'hdbscan',
+    'kaldiio',
+    'kaldi_io',
+    'lmdb',
+    'MNN',
+]
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
