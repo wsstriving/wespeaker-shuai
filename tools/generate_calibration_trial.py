@@ -13,73 +13,74 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import fire
 import logging
 import random
+
+import fire
 from tqdm import tqdm
 
 
-def main(utt2dur, trial_path, each_trial_num=10000):
+def main(utt2dur, trial_path, each_trial_num=10000, seed=42):
     logging.basicConfig(level=logging.INFO,
                         format='%(asctime)s %(levelname)s %(message)s')
     logging.info('Generate calibration trial ...')
+    rng = random.Random(seed)
     short_spk2utt = {}
     long_spk2utt = {}
 
-    with open(utt2dur, 'r') as f:
-        for line in f.readlines():
-            utt, dur = line.strip().split()
+    with open(utt2dur, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            utt, dur = line.split()
             dur = float(dur)
             spk = utt.split('/')[0]
 
-            if 2 < dur < 6:
-                if spk not in short_spk2utt:
-                    short_spk2utt[spk] = []
-                short_spk2utt[spk].append(utt)
+            if 2 < dur <= 6:
+                short_spk2utt.setdefault(spk, []).append(utt)
+            elif dur > 6:
+                long_spk2utt.setdefault(spk, []).append(utt)
 
-            if dur > 6:
-                if spk not in long_spk2utt:
-                    long_spk2utt[spk] = []
-                long_spk2utt[spk].append(utt)
+    # Keep only speakers with >= 2 utterances in both buckets so target pairs
+    # can be sampled without replacement (no self-paired trials).
+    common_spks = sorted(
+        spk for spk in (short_spk2utt.keys() & long_spk2utt.keys())
+        if len(short_spk2utt[spk]) >= 2 and len(long_spk2utt[spk]) >= 2
+    )
+    if len(common_spks) < 2:
+        raise ValueError(
+            "Need at least 2 speakers with >= 2 short (2<dur<=6) and >= 2 "
+            "long (dur>6) utterances to generate calibration trials."
+        )
 
-    long_spks = list(long_spk2utt.keys())
-    short_spks = list(short_spk2utt.keys())
-
-    for spk in long_spks:
-        if spk not in short_spks:
-            long_spk2utt.pop(spk, None)
-    long_spks = list(long_spk2utt.keys())
-    for spk in short_spks:
-        if spk not in long_spks:
-            short_spk2utt.pop(spk, None)
-    short_spks = list(short_spk2utt.keys())
-
-    with open(trial_path, 'w') as f:
+    num_spks = len(common_spks)
+    with open(trial_path, 'w', encoding='utf-8') as f:
         for _ in tqdm(range(each_trial_num // 2)):
-            enroll_spk = random.choice(short_spks)
-            spk_index = short_spks.index(enroll_spk)
-            nontarget_spk = random.choice(short_spks[:spk_index] +
-                                          short_spks[spk_index + 1:])
+            enroll_idx = rng.randrange(num_spks)
+            nontarget_idx = rng.randrange(num_spks - 1)
+            if nontarget_idx >= enroll_idx:
+                nontarget_idx += 1
+            enroll_spk = common_spks[enroll_idx]
+            nontarget_spk = common_spks[nontarget_idx]
 
-            # short2short
-            enroll_utt, test_utt = random.choices(short_spk2utt[enroll_spk],
-                                                  k=2)
+            # short2short (sampled without replacement)
+            enroll_utt, test_utt = rng.sample(short_spk2utt[enroll_spk], k=2)
             f.write("{} {} {}\n".format(enroll_utt, test_utt, 'target'))
-            test_utt = random.choice(short_spk2utt[nontarget_spk])
+            test_utt = rng.choice(short_spk2utt[nontarget_spk])
             f.write("{} {} {}\n".format(enroll_utt, test_utt, 'nontarget'))
 
             # short2long
-            enroll_utt = random.choice(short_spk2utt[enroll_spk])
-            test_utt = random.choice(long_spk2utt[enroll_spk])
+            enroll_utt = rng.choice(short_spk2utt[enroll_spk])
+            test_utt = rng.choice(long_spk2utt[enroll_spk])
             f.write("{} {} {}\n".format(enroll_utt, test_utt, 'target'))
-            test_utt = random.choice(long_spk2utt[nontarget_spk])
+            test_utt = rng.choice(long_spk2utt[nontarget_spk])
             f.write("{} {} {}\n".format(enroll_utt, test_utt, 'nontarget'))
 
-            # long2long
-            enroll_utt, test_utt = random.choices(long_spk2utt[enroll_spk],
-                                                  k=2)
+            # long2long (sampled without replacement)
+            enroll_utt, test_utt = rng.sample(long_spk2utt[enroll_spk], k=2)
             f.write("{} {} {}\n".format(enroll_utt, test_utt, 'target'))
-            test_utt = random.choice(long_spk2utt[nontarget_spk])
+            test_utt = rng.choice(long_spk2utt[nontarget_spk])
             f.write("{} {} {}\n".format(enroll_utt, test_utt, 'nontarget'))
 
 

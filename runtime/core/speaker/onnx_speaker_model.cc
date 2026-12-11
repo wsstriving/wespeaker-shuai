@@ -57,7 +57,7 @@ OnnxSpeakerModel::OnnxSpeakerModel(const std::string& model_path) {
   input_names_.resize(num_nodes);
   char* name = speaker_session_->GetInputName(0, allocator);
   input_names_[0] = name;
-  LOG(INFO) << "Ouput name: " << name;
+  LOG(INFO) << "Input name: " << name;
 
   // 2.2. output info
   num_nodes = speaker_session_->GetOutputCount();

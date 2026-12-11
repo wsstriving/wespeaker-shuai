@@ -98,8 +98,9 @@ void SpeakerEngine::ExtractFeature(
       int num_chunk_frames_ =
           1 + ((per_chunk_samples_ - sample_rate_ / 1000 * 25) /
                (sample_rate_ / 1000 * 10));
-      int chunk_num =
-          std::ceil(feature_pipeline_->num_frames() / num_chunk_frames_);
+      int chunk_num = static_cast<int>(std::ceil(
+          static_cast<float>(feature_pipeline_->num_frames()) /
+          num_chunk_frames_));
       chunks_feat->reserve(chunk_num);
       chunk_feat.reserve(num_chunk_frames_);
       while (feature_pipeline_->NumQueuedFrames() >= num_chunk_frames_) {

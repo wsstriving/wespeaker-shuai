@@ -41,15 +41,16 @@ int g_total_waves_dur = 0;
 int g_total_extract_time = 0;
 
 void extract_emb(std::pair<std::string, std::string> wav) {
-  // init model
-  auto speaker_engine = std::make_shared<wespeaker::SpeakerEngine>(
+  // Reuse one SpeakerEngine per worker thread instead of reloading the model
+  // from disk for every utterance.
+  thread_local auto speaker_engine = std::make_shared<wespeaker::SpeakerEngine>(
       FLAGS_speaker_model_path, FLAGS_fbank_dim, FLAGS_sample_rate,
       FLAGS_embedding_size, FLAGS_samples_per_chunk);
   int embedding_size = speaker_engine->EmbeddingSize();
   LOG(INFO) << "embedding size: " << embedding_size;
   // read wav.scp
   wenet::WavReader wav_reader(wav.second);
-  CHECK_EQ(wav_reader.sample_rate(), 16000);
+  CHECK_EQ(wav_reader.sample_rate(), FLAGS_sample_rate);
   int16_t* data = const_cast<int16_t*>(wav_reader.data());
   int samples = wav_reader.num_sample();
   // NOTE(cdliang): memory allocation

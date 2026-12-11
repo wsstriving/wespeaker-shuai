@@ -44,15 +44,19 @@ def main():
             key = arr[0]  # os.path.splitext(arr[0])[0]
             wav_table[key] = ' '.join(arr[1:])
 
-    if os.path.exists(args.vad_file):
+    if args.vad_file != 'non_exist':
+        if not os.path.exists(args.vad_file):
+            raise FileNotFoundError(
+                f"Specified --vad_file does not exist: '{args.vad_file}'"
+            )
         vad_dict = {}
         with open(args.vad_file, 'r', encoding='utf8') as fin:
             for line in fin:
                 arr = line.strip().split()
+                if not arr:
+                    continue
                 utt, start, end = arr[-3], arr[-2], arr[-1]
-                if utt not in vad_dict:
-                    vad_dict[utt] = []
-                vad_dict[utt].append((start, end))
+                vad_dict.setdefault(utt, []).append((start, end))
     else:
         vad_dict = None
 

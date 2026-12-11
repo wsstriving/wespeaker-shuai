@@ -93,7 +93,7 @@ void MnnSpeakerModel::ExtractEmbedding(
   output->copyToHostTensor(output_tensor.get());
   embed->reserve(output_tensor->elementSize());
   for (int i = 0; i < output_tensor->elementSize(); ++i) {
-    embed->push_back(output->host<float>()[i]);
+    embed->push_back(output_tensor->host<float>()[i]);
   }
 }
 

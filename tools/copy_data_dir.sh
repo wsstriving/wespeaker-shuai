@@ -23,20 +23,8 @@ if [ "$dest_dir" == "$src_dir" ]; then
   exit 1
 fi
 
-mkdir -p $dest_dir
+mkdir -p "$dest_dir"
 
-
-if [ ! -z "$utt_list" ]; then
-    echo "UTTLIST"
-fi
-if [ ! -z "$spk_list" ]; then
-    echo "SPKLIST"
-fi
-
-
-
-
-#if [ $utt_list != "" ] && [ $spk_list != "" ]; then
 if [ ! -z "$utt_list" ] && [ ! -z "$spk_list" ]; then
   echo "$0 ERROR: Providing both utt_list and spk_list not supported."
   exit 1
@@ -63,7 +51,7 @@ if [ ! -f $src_dir/spk2utt ]; then
 else
     if [ ! -z "$utt_list" ];then
         # This will work even if utt2spk doesn't exist and was simpler than reducing spk2utt directly.
-        cat $scrdir/spk2utt | tools/spk2utt_to_utt2spk.pl \
+        cat $src_dir/spk2utt | tools/spk2utt_to_utt2spk.pl \
             | awk 'NR==FNR{a[$1];next}$1 in a{print $0}' $utt_list - \
             | tools/utt2spk_to_spk2utt.pl > $dest_dir/spk2utt
 
@@ -82,9 +70,18 @@ else
     if [ $update_wav_path == true ];then
         src_root_dir=$(readlink -f $src_dir | sed "s:data/.*::")
         dest_root_dir=$(readlink -f $dest_dir | sed "s:data/.*::")
-        cat $src_dir/wav.scp | sed "s:$src_root_dir:$dest_root_dir:" > $dest_dir/wav.scp
+        cat $src_dir/wav.scp | sed "s:$src_root_dir:$dest_root_dir:" > $dest_dir/wav.scp.tmp
     else
-        cp $src_dir/wav.scp $dest_dir/wav.scp
+        cp $src_dir/wav.scp $dest_dir/wav.scp.tmp
+    fi
+    if [ ! -z "$utt_list" ]; then
+        awk 'NR==FNR{a[$1];next}$1 in a{print $0}' $utt_list $dest_dir/wav.scp.tmp > $dest_dir/wav.scp
+        rm -f $dest_dir/wav.scp.tmp
+    elif [ ! -z "$spk_list" ] && [ -f $dest_dir/utt2spk ]; then
+        awk 'NR==FNR{a[$1];next}$1 in a{print $0}' $dest_dir/utt2spk $dest_dir/wav.scp.tmp > $dest_dir/wav.scp
+        rm -f $dest_dir/wav.scp.tmp
+    else
+        mv $dest_dir/wav.scp.tmp $dest_dir/wav.scp
     fi
 fi
 
