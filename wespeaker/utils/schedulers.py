@@ -54,6 +54,8 @@ class MarginScheduler:
             self.model.projection.update(margin=self.initial_margin)
 
     def get_increase_margin(self):
+        if self.increase_iter <= 0:
+            return self.final_margin
         initial_val = 1.0
         final_val = 1e-3
 
@@ -109,6 +111,7 @@ class WarmupLR_withStepDecay:
         warmup_step: int,
         decay_step: int,
         gamma: float = 0.1,
+        apply_scale_ratio: bool = False,
     ):
         self.optimizer = optimizer
         self.warmup_step = warmup_step * epoch_iter
@@ -116,6 +119,7 @@ class WarmupLR_withStepDecay:
         self.gamma = gamma
         self.epoch_iter = epoch_iter  # number of batches in each epoch
         self.scale_ratio = scale_ratio
+        self.apply_scale_ratio = apply_scale_ratio
 
         # Convert decay_step from epochs to batches.
         # If decay_step <= 0, disable decay and avoid division by zero.
@@ -145,10 +149,11 @@ class WarmupLR_withStepDecay:
 
     def set_lr_factor(self, factor):
         """Apply LR factor to all param groups."""
+        scale = self.scale_ratio if self.apply_scale_ratio else 1.0
         for lr_target, param_group in zip(
             self.initial_lr_groups, self.optimizer.param_groups
         ):
-            param_group["lr"] = lr_target * factor
+            param_group["lr"] = lr_target * factor * scale
 
     def get_lr(self):
         """Return the current learning rate."""
@@ -185,6 +190,7 @@ class WarmupCosineScheduler:
         warmup_epoch,
         fix_epoch,
         scale_ratio,
+        apply_scale_ratio: bool = False,
     ):
         self.optimizer = optimizer
         self.num_epochs = num_epochs
@@ -193,15 +199,18 @@ class WarmupCosineScheduler:
         self.max_lr = max_lr
         self.step_per_epoch = epoch_iter
         self.scale_ratio = scale_ratio
+        self.apply_scale_ratio = apply_scale_ratio
 
         self.warmup_step = warmup_epoch * self.step_per_epoch
         self.fix_step = int(fix_epoch * self.step_per_epoch)
         self.current_step = 0.0  # matches behavior in W2V code
 
     def set_lr(self, new_lr):
+        scale = self.scale_ratio if self.apply_scale_ratio else 1.0
+        scaled_lr = new_lr * scale
         for param_group in self.optimizer.param_groups:
-            param_group["lr"] = new_lr
-        return new_lr
+            param_group["lr"] = scaled_lr
+        return scaled_lr
 
     def step(self, current_iter=None):
         """
@@ -350,9 +359,10 @@ class TriAngular2(BaseClass):
                  warm_up_epoch=6,
                  scale_ratio=1.0,
                  cycle_step=2,
-                 reduce_lr_diff_ratio=0.5):
+                 reduce_lr_diff_ratio=0.5,
+                 warm_from_zero=False):
         super().__init__(optimizer, num_epochs, epoch_iter, initial_lr,
-                         final_lr, warm_up_epoch, scale_ratio)
+                         final_lr, warm_up_epoch, scale_ratio, warm_from_zero)
 
         self.reduce_lr_diff_ratio = reduce_lr_diff_ratio
         self.cycle_iter = cycle_step * epoch_iter

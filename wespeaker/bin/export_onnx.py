@@ -13,8 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from __future__ import print_function
-
 import argparse
 
 import numpy as np
@@ -22,7 +20,10 @@ import torch
 import torch.nn as nn
 import yaml
 
-from wespeaker.models.speaker_model import get_speaker_model
+from wespeaker.models.speaker_model import (
+    extract_embedding_from_outputs,
+    get_speaker_model,
+)
 from wespeaker.utils.checkpoint import load_checkpoint
 
 
@@ -46,8 +47,8 @@ def get_args():
 def main():
     args = get_args()
 
-    with open(args.config, 'r') as fin:
-        configs = yaml.load(fin, Loader=yaml.FullLoader)
+    with open(args.config, 'r', encoding='utf-8') as fin:
+        configs = yaml.safe_load(fin)
 
     model = get_speaker_model(configs['model'])(**configs['model_args'])
     load_checkpoint(model, args.checkpoint)
@@ -67,8 +68,8 @@ def main():
             self.register_buffer("mean_vec", mean_vec)
 
         def forward(self, feats):
-            outputs = self.model(feats)  # embed or (embed_a, embed_b)
-            embeds = outputs[-1] if isinstance(outputs, tuple) else outputs
+            outputs = self.model(feats)
+            embeds = extract_embedding_from_outputs(outputs)
             embeds = embeds - self.mean_vec
             return embeds
 

@@ -13,6 +13,14 @@
 # limitations under the License.
 
 import os
+import warnings
+
+warnings.warn(
+    "wespeaker.bin.extract_deprecated is deprecated and will be removed in a "
+    "future major release. Please migrate to wespeaker.bin.extract.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 import fire
 import kaldiio

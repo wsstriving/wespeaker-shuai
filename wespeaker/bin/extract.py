@@ -23,63 +23,60 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from wespeaker.dataset.dataset import Dataset
-from wespeaker.dataset.dataset_utils import apply_cmvn, spec_aug
-from wespeaker.frontend import *
-from wespeaker.models.speaker_model import get_speaker_model
+from wespeaker.dataset.dataset_utils import apply_cmvn
+from wespeaker.models.speaker_model import (
+    build_speaker_model_from_config,
+    extract_embedding_from_outputs,
+)
 from wespeaker.utils.checkpoint import load_checkpoint
 from wespeaker.utils.utils import parse_config_or_kwargs, validate_path
 
 
-def extract(config='conf/config.yaml', **kwargs):
-    # parse configs first
-    configs = parse_config_or_kwargs(config, **kwargs)
+def _resolve_device(device_str=None):
+    if device_str:
+        return torch.device(device_str)
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    return torch.device("cpu")
 
+
+def _derive_scp_path(ark_path: str) -> str:
+    base, _ = os.path.splitext(ark_path)
+    return base + ".scp"
+
+
+def prepare_extract_pipeline(configs):
+    """Shared model, frontend, and dataloader builder for extraction CLIs."""
     model_path = configs['model_path']
-    embed_ark = configs['embed_ark']
     batch_size = configs.get('batch_size', 1)
     num_workers = configs.get('num_workers', 1)
 
-    # Since the input length is not fixed, we set the built-in cudnn
-    # auto-tuner to False
+    # Input length varies across utterances; disable cuDNN auto-tuner
     torch.backends.cudnn.benchmark = False
 
     test_conf = copy.deepcopy(configs['dataset_args'])
     frontend_type = test_conf.get('frontend', 'fbank')
 
+    model_config_override = None
     if frontend_type == 'tfmel':
         print('Loading checkpoint for tfmel model ...')
         ckpt = torch.load(model_path, map_location='cpu', weights_only=False)
-        if 'model_config' in ckpt:
-            model_config = ckpt['model_config'].copy()
-            model_config['spec'] = None
-        else:
-            model_config = configs['model_args']
-        model = get_speaker_model(configs['model'])(**model_config)
-        print(f'Initializing {frontend_type} frontend ...')
-        frontend_args_dict = test_conf.get(frontend_type + "_args", {}).copy()
-        frontend_args_dict.setdefault('sample_rate',
-                                      test_conf['resample_rate'])
-        frontend = frontend_class_dict[frontend_type](**frontend_args_dict)
-        model.add_module("frontend", frontend)
-        if hasattr(model, 'prepare_for_frontend'):
-            model.prepare_for_frontend(frontend_type)
-        load_checkpoint(model, model_path)
-    else:
-        model = get_speaker_model(configs['model'])(**configs['model_args'])
-        if frontend_type != 'fbank':
-            frontend_args = frontend_type + "_args"
-            print('Initializing frontend model (this could take some time) ...')
-            frontend = frontend_class_dict[frontend_type](
-                **test_conf[frontend_args], sample_rate=test_conf['resample_rate'])
-            model.add_module("frontend", frontend)
-        print('Loading checkpoint ...')
-        load_checkpoint(model, model_path)
+        if isinstance(ckpt, dict) and 'model_config' in ckpt:
+            model_config_override = ckpt['model_config'].copy()
+            model_config_override['spec'] = None
+
+    model = build_speaker_model_from_config(
+        configs,
+        init_frontend=True,
+        model_config_override=model_config_override,
+    )
+    print('Loading checkpoint ...')
+    load_checkpoint(model, model_path)
     print('Finished !!! Start extracting ...')
-    device = torch.device("cuda")
+
+    device = _resolve_device(configs.get('device'))
     model.to(device).eval()
 
-    # test_configs
-    # test_conf = copy.deepcopy(configs['dataset_args'])
     test_conf['speed_perturb'] = False
     if 'fbank_args' in test_conf:
         test_conf['fbank_args']['dither'] = 0.0
@@ -96,47 +93,58 @@ def extract(config='conf/config.yaml', **kwargs):
                       reverb_lmdb_file=configs.get('reverb_data', None),
                       noise_lmdb_file=configs.get('noise_data', None),
                       repeat_dataset=False)
-    dataloader = DataLoader(dataset,
-                            shuffle=False,
-                            batch_size=batch_size,
-                            num_workers=num_workers,
-                            prefetch_factor=4)
+    dl_kwargs = dict(
+        shuffle=False,
+        batch_size=batch_size,
+        num_workers=num_workers,
+    )
+    if num_workers > 0:
+        dl_kwargs['prefetch_factor'] = 4
+    dataloader = DataLoader(dataset, **dl_kwargs)
+    return model, dataloader, device, test_conf, frontend_type
+
+
+def extract_batch_features(batch, model, frontend_type, test_conf, device):
+    """Extract and optionally CMVN-normalize features for a single batch."""
+    if frontend_type == 'fbank':
+        features = batch['feat'].float().to(device)  # (B,T,F)
+    else:  # 's3prl', 'tfmel', 'w2vbert', 'whisper_encoder'
+        wavs = batch['wav'].squeeze(1).float().to(device)  # (B,W)
+        wavs_len = torch.LongTensor([wavs.shape[1]]).repeat(
+            wavs.shape[0]).to(device)  # (B)
+        features, _ = model.frontend(wavs, wavs_len)
+
+    if test_conf.get('cmvn', True):
+        features = apply_cmvn(features, **test_conf.get('cmvn_args', {}))
+    return features
+
+
+def extract(config='conf/config.yaml', **kwargs):
+    configs = parse_config_or_kwargs(config, **kwargs)
+    embed_ark = configs['embed_ark']
+
+    model, dataloader, device, test_conf, frontend_type = (
+        prepare_extract_pipeline(configs)
+    )
 
     validate_path(embed_ark)
     embed_ark = os.path.abspath(embed_ark)
-    embed_scp = embed_ark[:-3] + "scp"
+    embed_scp = _derive_scp_path(embed_ark)
 
     with torch.no_grad():
         with kaldiio.WriteHelper('ark,scp:' + embed_ark + "," +
                                  embed_scp) as writer:
             for _, batch in tqdm(enumerate(dataloader)):
                 utts = batch['key']
-                if frontend_type == 'fbank':
-                    features = batch['feat']
-                    features = features.float().to(device)  # (B,T,F)
-                else:  # 's3prl', 'tfmel', etc.
-                    wavs = batch['wav']  # (B,1,W)
-                    wavs = wavs.squeeze(1).float().to(device)  # (B,W)
-                    wavs_len = torch.LongTensor([wavs.shape[1]]).repeat(
-                        wavs.shape[0]).to(device)  # (B)
-                    features, _ = model.frontend(wavs, wavs_len)
-
-                # apply cmvn
-                if test_conf.get('cmvn', True):
-                    features = apply_cmvn(features,
-                                          **test_conf.get('cmvn_args', {}))
-                # spec augmentation
-                if test_conf.get('spec_aug', False):
-                    features = spec_aug(features, **test_conf['spec_aug_args'])
-
-                # Forward through model
-                outputs = model(features)  # embed or (embed_a, embed_b)
-                embeds = outputs[-1] if isinstance(outputs, tuple) else outputs
-                embeds = embeds.cpu().detach().numpy()  # (B,F)
+                features = extract_batch_features(
+                    batch, model, frontend_type, test_conf, device
+                )
+                outputs = model(features)
+                embeds = extract_embedding_from_outputs(outputs)
+                embeds = embeds.cpu().detach().numpy()
 
                 for i, utt in enumerate(utts):
-                    embed = embeds[i]
-                    writer(utt, embed)
+                    writer(utt, embeds[i])
 
 
 if __name__ == '__main__':

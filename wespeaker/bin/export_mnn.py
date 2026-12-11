@@ -12,27 +12,24 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from __future__ import print_function
-
-import os
 import argparse
+import subprocess
 
-import numpy as np
-import torch
 import MNN
+import numpy as np
 import onnxruntime as ort
+import torch
 
 
-def get_args():
-    parser = argparse.ArgumentParser(description='export your script model')
+def get_args(argv=None):
+    parser = argparse.ArgumentParser(description='export your MNN model')
     parser.add_argument('--onnx_model', required=True, help='onnx model')
     parser.add_argument('--output_model', required=True, help='output file')
     parser.add_argument('--num_frames',
                         default=-1,
                         type=int,
                         help='fix number of frames')
-    args = parser.parse_args()
-    return args
+    return parser.parse_args(argv)
 
 
 def test_onnx_inference(in0, model_path):
@@ -45,10 +42,11 @@ def test_onnx_inference(in0, model_path):
 
 
 def test_mnn_inference(in0, model_path):
-    config = {}
-    config["precision"] = "high"
-    config["backend"] = 0
-    config["numThread"] = 1
+    config = {
+        "precision": "high",
+        "backend": 0,
+        "numThread": 1,
+    }
 
     rt = MNN.nn.create_runtime_manager((config, ))
     net = MNN.nn.load_module_from_file(model_path, ["feats"], ["embs"],
@@ -57,31 +55,34 @@ def test_mnn_inference(in0, model_path):
     input_tensor = MNN.expr.convert(in0, MNN.expr.NC4HW4)
     output_tensor = net.forward(input_tensor)
     output_tensor = MNN.expr.convert(output_tensor, MNN.expr.NCHW)
-    output = output_tensor.read()
-    return output
+    return output_tensor.read()
 
 
-def main():
-    args = get_args()
-    # 1. convert onnx to mnn
+def main(argv=None):
+    args = get_args(argv)
+    # 1. Convert ONNX to MNN safely without shell interpolation
+    cmd = [
+        "MNNConvert",
+        "-f", "ONNX",
+        "--modelFile", args.onnx_model,
+        "--MNNModel", args.output_model,
+        "--bizCode", "MNN",
+    ]
     if args.num_frames > 0:
-        os.system(
-            "MNNConvert -f ONNX --modelFile {} --MNNModel {} --bizCode MNN \
-            --saveStaticModel".format(args.onnx_model, args.output_model))
-    else:
-        os.system(
-            "MNNConvert -f ONNX --modelFile {} --MNNModel {} --bizCode MNN".
-            format(args.onnx_model, args.output_model))
+        cmd.append("--saveStaticModel")
+    subprocess.run(cmd, check=True)
     print("Exported MNN model to ", args.output_model)
-    # 2. print model info
-    os.system("MNNConvert -f MNN --modelFile {} --info".format(
-        args.output_model))
-    # 3. check precision
+
+    # 2. Print model info
+    subprocess.run(
+        ["MNNConvert", "-f", "MNN", "--modelFile", args.output_model, "--info"],
+        check=True,
+    )
+
+    # 3. Check numerical precision
     torch.manual_seed(0)
-    if args.num_frames > 0:
-        in0 = torch.rand(1, args.num_frames, 80, dtype=torch.float)
-    else:
-        in0 = torch.rand(1, 200, 80, dtype=torch.float)
+    num_frames = args.num_frames if args.num_frames > 0 else 200
+    in0 = torch.rand(1, num_frames, 80, dtype=torch.float)
     mnn_out = test_mnn_inference(in0.numpy(), args.output_model)
     onnx_out = test_onnx_inference(in0.numpy(), args.onnx_model)
     if np.allclose(onnx_out, mnn_out, rtol=1e-05, atol=1e-02):

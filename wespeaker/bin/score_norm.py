@@ -24,14 +24,18 @@ from wespeaker.utils.file_utils import read_table
 
 
 def get_mean_std(emb, cohort, top_n):
-    emb = emb / np.sqrt(np.sum(emb**2, axis=1, keepdims=True))
-    cohort = cohort / np.sqrt(np.sum(cohort**2, axis=1, keepdims=True))
+    emb_norm = np.maximum(np.sqrt(np.sum(emb**2, axis=1, keepdims=True)),
+                          1e-12)
+    cohort_norm = np.maximum(
+        np.sqrt(np.sum(cohort**2, axis=1, keepdims=True)), 1e-12)
+    emb = emb / emb_norm
+    cohort = cohort / cohort_norm
     emb_cohort_score = np.matmul(emb, cohort.T)
     emb_cohort_score = np.sort(emb_cohort_score, axis=1)[:, ::-1]
     emb_cohort_score_topn = emb_cohort_score[:, :top_n]
 
     emb_mean = np.mean(emb_cohort_score_topn, axis=1)
-    emb_std = np.std(emb_cohort_score_topn, axis=1)
+    emb_std = np.maximum(np.std(emb_cohort_score_topn, axis=1), 1e-12)
 
     return emb_mean, emb_std
 
@@ -73,9 +77,9 @@ def main(score_norm_method,
     # get embedding
     logging.info('get embedding ...')
 
-    enroll_list, test_list, _, _ = zip(*read_table(trial_score_file))
-    enroll_list = sorted(list(set(enroll_list)))  # remove overlap and sort
-    test_list = sorted(list(set(test_list)))
+    trial_rows = read_table(trial_score_file)
+    enroll_list = sorted(set(row[0] for row in trial_rows))
+    test_list = sorted(set(row[1] for row in trial_rows))
     enroll_emb, enroll_utt2idx = split_embedding(enroll_list, eval_emb_scp,
                                                  mean_vec)
     test_emb, test_utt2idx = split_embedding(test_list, eval_emb_scp, mean_vec)
@@ -108,11 +112,18 @@ def main(score_norm_method,
                 # compute mag mean for score calibration
                 enroll_mag = np.linalg.norm(enroll_emb[enroll_idx])
                 test_mag = np.linalg.norm(test_emb[test_idx])
-                fout.write(
-                    '{} {} {:.5f} {} {:.4f} {:.4f} {:.4f} {:.4f}\n'.format(
-                        line[0], line[1], normed_score, line[3], enroll_mag,
-                        test_mag, enroll_mean[enroll_idx],
-                        test_mean[test_idx]))
+                if len(line) >= 4:
+                    fout.write(
+                        '{} {} {:.5f} {} {:.4f} {:.4f} {:.4f} {:.4f}\n'.format(
+                            line[0], line[1], normed_score, line[3],
+                            enroll_mag, test_mag, enroll_mean[enroll_idx],
+                            test_mean[test_idx]))
+                else:
+                    fout.write(
+                        '{} {} {:.5f} {:.4f} {:.4f} {:.4f} {:.4f}\n'.format(
+                            line[0], line[1], normed_score, enroll_mag,
+                            test_mag, enroll_mean[enroll_idx],
+                            test_mean[test_idx]))
 
 
 if __name__ == "__main__":

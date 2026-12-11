@@ -13,8 +13,16 @@
 # limitations under the License.
 
 import os
-import re
 from pprint import pformat
+import re
+import warnings
+
+warnings.warn(
+    "wespeaker.bin.train_deprecated is deprecated and will be removed in a "
+    "future major release. Please migrate to wespeaker.bin.train.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 import fire
 import tableprint as tp

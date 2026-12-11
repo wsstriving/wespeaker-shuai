@@ -16,28 +16,20 @@
 import os
 
 import fire
-import numpy as np
 
-from wespeaker.utils.score_metrics import (compute_pmiss_pfa_rbst, compute_eer,
-                                           compute_c_norm)
+from wespeaker.utils.score_metrics import (
+    compute_c_norm,
+    compute_eer,
+    compute_pmiss_pfa_rbst,
+    load_scores_and_labels,
+)
 
 
 def compute_metrics(scores_file, p_target=0.01, c_miss=1, c_fa=1):
-    scores = []
-    labels = []
-
-    with open(scores_file) as readlines:
-        for line in readlines:
-            tokens = line.strip().split()
-            # assert len(tokens) == 4
-            scores.append(float(tokens[2]))
-            labels.append(tokens[3] == 'target')
-
-    scores = np.hstack(scores)
-    labels = np.hstack(labels)
+    scores, labels = load_scores_and_labels(scores_file)
 
     fnr, fpr = compute_pmiss_pfa_rbst(scores, labels)
-    eer, thres = compute_eer(fnr, fpr, scores)
+    eer, _ = compute_eer(fnr, fpr, scores)
 
     min_dcf = compute_c_norm(fnr,
                              fpr,

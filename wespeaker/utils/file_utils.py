@@ -11,55 +11,64 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+"""File I/O helpers for Kaldi-style ``.scp``, list, and table files."""
+
+from typing import List, Tuple
 
 
-def read_scp(scp_file):
-    """read scp file (also support PIPE format)
+def read_scp(scp_file: str) -> List[Tuple[str, str]]:
+    """Read a Kaldi-style ``.scp`` file (including piped commands).
 
     Args:
-        scp_file (str): path to the scp file
+        scp_file: Path to the ``.scp`` file where each non-empty line has
+            format ``<key> <value...>``.
 
     Returns:
-        list: key_value_list
+        List of ``(key, value)`` string pairs.
     """
-    key_value_list = []
+    key_value_list: List[Tuple[str, str]] = []
     with open(scp_file, "r", encoding='utf8') as fin:
         for line in fin:
             tokens = line.strip().split()
+            if not tokens:
+                continue
             key = tokens[0]
             value = " ".join(tokens[1:])
             key_value_list.append((key, value))
     return key_value_list
 
 
-def read_lists(list_file):
-    """read list file with only 1 column
+def read_lists(list_file: str) -> List[str]:
+    """Read a single-column list file (e.g. ``shard.list`` or ``raw.list``).
 
     Args:
-        list_file (str): path to the list file
+        list_file: Path to the text file with one entry per line.
 
     Returns:
-        list: lists
+        List of stripped non-empty line strings.
     """
-    lists = []
+    lists: List[str] = []
     with open(list_file, 'r', encoding='utf8') as fin:
         for line in fin:
-            lists.append(line.strip())
+            stripped = line.strip()
+            if stripped:
+                lists.append(stripped)
     return lists
 
 
-def read_table(table_file):
-    """read table file with any columns
+def read_table(table_file: str) -> List[List[str]]:
+    """Read a whitespace-delimited multi-column table file.
 
     Args:
-        table_file (str): path to the table file
+        table_file: Path to a table file (e.g. ``utt2spk`` or trial score file).
 
     Returns:
-        list: table_list
+        List of token lists, one per non-empty line.
     """
-    table_list = []
+    table_list: List[List[str]] = []
     with open(table_file, 'r', encoding='utf8') as fin:
         for line in fin:
             tokens = line.strip().split()
-            table_list.append(tokens)
+            if tokens:
+                table_list.append(tokens)
     return table_list

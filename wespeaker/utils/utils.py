@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""General logging, configuration, seeding, and path utilities for WeSpeaker."""
+
 import logging
 import os
 import random
@@ -22,62 +24,74 @@ import yaml
 
 
 def get_logger(outdir, fname):
+    """Create or retrieve a file+stream logger scoped to ``outdir/fname``.
+
+    Unlike ``logging.basicConfig()``, this isolates logger configuration so
+    third-party libraries are not flooded and repeated calls do not attach
+    duplicate handlers.
+
+    Args:
+        outdir: Directory in which to store the log file.
+        fname: Log filename (e.g. ``'train.log'``).
+
+    Returns:
+        Configured :class:`logging.Logger` instance.
+    """
     formatter = logging.Formatter(
         "[ %(levelname)s : %(asctime)s ] - %(message)s")
-    logging.basicConfig(level=logging.DEBUG,
-                        format="[ %(levelname)s : %(asctime)s ] - %(message)s")
-    logger = logging.getLogger("Pyobj, f")
-    # Dump log to file
-    fh = logging.FileHandler(os.path.join(outdir, fname))
-    fh.setFormatter(formatter)
-    logger.addHandler(fh)
+    log_path = os.path.abspath(os.path.join(outdir, fname))
+    logger = logging.getLogger(f"wespeaker.{log_path}")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+    if not logger.handlers:
+        os.makedirs(outdir, exist_ok=True)
+        sh = logging.StreamHandler()
+        sh.setFormatter(formatter)
+        logger.addHandler(sh)
+
+        fh = logging.FileHandler(log_path)
+        fh.setFormatter(formatter)
+        logger.addHandler(fh)
     return logger
 
 
 def parse_config_or_kwargs(config_file, **kwargs):
-    """parse_config_or_kwargs
+    """Parse a YAML config file and override keys with ``kwargs``.
 
-    :param config_file: Config file that has parameters, yaml format
-    :param **kwargs: Other alternative parameters or overwrites for config
+    Args:
+        config_file: Path to a YAML configuration file.
+        **kwargs: Optional key/value overrides.
     """
-    with open(config_file) as con_read:
-        yaml_config = yaml.load(con_read, Loader=yaml.FullLoader)
-    # values from config file are all possible params
-    help_str = "Valid Parameters are:\n"
-    help_str += "\n".join(list(yaml_config.keys()))
-    # passed kwargs will override yaml config
-    # for key in kwargs.keys():
-    #    assert key in yaml_config, "Parameter {} invalid!\n".format(key)
+    with open(config_file, 'r', encoding='utf-8') as con_read:
+        yaml_config = yaml.safe_load(con_read) or {}
     return dict(yaml_config, **kwargs)
 
 
 def validate_path(dir_name):
-    """ Create the directory if it doesn't exist
-    :param dir_name
-    :return: None
-    """
-    dir_name = os.path.dirname(dir_name)  # get the path
-    if not os.path.exists(dir_name) and (dir_name != ''):
-        os.makedirs(dir_name)
+    """Create the parent directory for ``dir_name`` if it does not exist."""
+    parent = os.path.dirname(dir_name)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
 
 
 def set_seed(seed=42):
+    """Seed Python, NumPy, and PyTorch RNGs for reproducible training runs."""
     np.random.seed(seed)
     random.seed(seed)
 
     torch.manual_seed(seed)
-    torch.cuda.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed(seed)
+        torch.cuda.manual_seed_all(seed)
 
-    # torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = True
 
 
 def spk2id(utt_spk_list):
+    """Build a deterministic speaker-to-integer-ID mapping sorted by speaker name."""
+    if not utt_spk_list:
+        return {}
     _, spk_list = zip(*utt_spk_list)
     spk_list = sorted(set(spk_list))  # remove overlap and sort
-
-    spk2id_dict = {}
-    for i, spk in enumerate(spk_list):
-        spk2id_dict[spk] = i
-    return spk2id_dict
+    return {spk: i for i, spk in enumerate(spk_list)}

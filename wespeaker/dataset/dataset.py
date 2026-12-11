@@ -46,9 +46,9 @@ class Processor(IterableDataset):
         assert callable(self.f)
         return self.f(iter(self.source), *self.args, **self.kw)
 
-    def apply(self, f):
+    def apply(self, f, *args, **kw):
         assert callable(f)
-        return Processor(self, f, *self.args, **self.kw)
+        return Processor(self, f, *args, **kw)
 
 
 class DistributedSampler:
@@ -124,6 +124,8 @@ class DataList(IterableDataset):
                 yield data
         else:
             indexes_len = len(indexes)
+            if indexes_len == 0:
+                return
             counter = 0
             while True:
                 index = indexes[counter % indexes_len]

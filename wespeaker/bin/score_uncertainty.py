@@ -38,24 +38,15 @@ import numpy as np
 from sklearn.metrics.pairwise import cosine_similarity
 from tqdm import tqdm
 
-
-def calculate_mean_from_kaldi_vec(scp_path):
-    vec_num = 0
-    mean_vec = None
-
-    for _, vec in kaldiio.load_scp_sequential(scp_path):
-        if mean_vec is None:
-            mean_vec = np.zeros_like(vec)
-        mean_vec += vec
-        vec_num += 1
-
-    return mean_vec / vec_num
+from wespeaker.bin.score import calculate_mean_from_kaldi_vec
 
 
 def uncertainty_scale(emb, var):
     """alpha = sqrt( (e.e) / sum(e / (1 + var) * e) )."""
     numerator = np.dot(emb, emb)
     denominator = np.sum(emb / (1.0 + var) * emb)
+    if denominator <= 0.0:
+        return 1.0
     return (numerator / denominator) ** 0.5
 
 
@@ -68,33 +59,33 @@ def trials_cosine_score(eval_scp_path='',
     else:
         mean_vec = np.load(mean_vec)
 
-    # each embedding may be accessed multiple times, here we pre-load them
-    # into the memory
     emb_dict = {}
     for utt, emb in kaldiio.load_scp_sequential(eval_scp_path):
-        emb = emb - mean_vec
-        emb_dict[utt] = emb
+        emb_dict[utt] = emb - mean_vec
 
-    # the diagonal covariance lives next to the embeddings
     var_scp_path = os.path.join(os.path.dirname(eval_scp_path),
                                 'xvector_variance.scp')
     if not os.path.exists(var_scp_path):
         raise FileNotFoundError(
             '{} not found, run wespeaker/bin/extract_uncertainty.py '
             'first'.format(var_scp_path))
-    var_dict = {}
-    for utt, var in kaldiio.load_scp_sequential(var_scp_path):
-        var_dict[utt] = var
+    var_dict = {
+        utt: var for utt, var in kaldiio.load_scp_sequential(var_scp_path)
+    }
 
     for trial in trials:
         store_path = os.path.join(store_dir,
                                   os.path.basename(trial) + '.score')
-        with open(trial, 'r') as trial_r, open(store_path, 'w') as w_f:
+        with open(trial, 'r', encoding='utf-8') as trial_r, open(
+            store_path, 'w', encoding='utf-8'
+        ) as w_f:
             lines = trial_r.readlines()
             for line in tqdm(lines,
                              desc='scoring trial {}'.format(
                                  os.path.basename(trial))):
                 segs = line.strip().split()
+                if not segs:
+                    continue
                 emb1, emb2 = emb_dict[segs[0]], emb_dict[segs[1]]
                 var1, var2 = var_dict[segs[0]], var_dict[segs[1]]
 
@@ -104,16 +95,15 @@ def trials_cosine_score(eval_scp_path='',
                                               emb2.reshape(1, -1))[0][0]
                 cos_score = alpha_1 * alpha_2 * cos_score
 
-                if len(segs) == 3:  # enroll_name test_name target/nontarget
+                if len(segs) == 3:
                     w_f.write('{} {} {:.5f} {}\n'.format(
                         segs[0], segs[1], cos_score, segs[2]))
-                else:  # enroll_name test_name
+                else:
                     w_f.write('{} {} {:.5f}\n'.format(segs[0], segs[1],
                                                       cos_score))
 
 
 def main(exp_dir, eval_scp_path, cal_mean, cal_mean_dir, *trials):
-
     print(cal_mean)
     if not cal_mean:
         print("Do not do mean normalization for evaluation embeddings.")
@@ -125,7 +115,6 @@ def main(exp_dir, eval_scp_path, cal_mean, cal_mean_dir, *trials):
         mean_vec_path = os.path.join(cal_mean_dir, 'mean_vec.npy')
         np.save(mean_vec_path, mean_vec)
 
-    # scoring trials
     store_score_dir = os.path.join(exp_dir, 'scores_uncertainty')
     Path(store_score_dir).mkdir(parents=True, exist_ok=True)
     trials_cosine_score(eval_scp_path, store_score_dir, mean_vec_path, trials)

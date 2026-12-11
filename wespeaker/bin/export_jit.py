@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from __future__ import print_function
-
 import argparse
 import os
 
@@ -41,8 +39,8 @@ def main():
     # No need gpu for model export
     os.environ['CUDA_VISIBLE_DEVICES'] = '-1'
 
-    with open(args.config, 'r') as fin:
-        configs = yaml.load(fin, Loader=yaml.FullLoader)
+    with open(args.config, 'r', encoding='utf-8') as fin:
+        configs = yaml.safe_load(fin)
     model = get_speaker_model(configs['model'])(**configs['model_args'])
     print(model)
 
@@ -56,7 +54,12 @@ def main():
 
     # Export quantized jit torch script model
     if args.output_quant_file:
-        quantized_model = torch.quantization.quantize_dynamic(
+        quantize_fn = getattr(
+            getattr(torch, 'ao', torch).quantization,
+            'quantize_dynamic',
+            torch.quantization.quantize_dynamic,
+        )
+        quantized_model = quantize_fn(
             model, {torch.nn.Linear}, dtype=torch.qint8)
         print(quantized_model)
         script_quant_model = torch.jit.script(quantized_model)

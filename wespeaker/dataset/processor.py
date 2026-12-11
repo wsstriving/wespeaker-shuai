@@ -55,8 +55,7 @@ def url_opener(data):
                 stream = open(url, 'rb')
             # network file, such as HTTP(HDFS/OSS/S3)/HTTPS/SCP
             else:
-                cmd = f'wget -q -O - {url}'
-                process = Popen(cmd, shell=True, stdout=PIPE)
+                process = Popen(['wget', '-q', '-O', '-', url], stdout=PIPE)
                 sample.update(process=process)
                 stream = process.stdout
             sample.update(stream=stream)
@@ -107,7 +106,7 @@ def tar_file_and_group(data):
                     valid = False
                     logging.warning('error to parse {}'.format(name))
             prev_prefix = prefix
-        if prev_prefix is not None:
+        if prev_prefix is not None and valid:
             example['key'] = prev_prefix
             yield example
         stream.close()
@@ -128,9 +127,13 @@ def parse_raw(data):
 
     def read_audio(wav):
         if wav.endswith('|'):
-            p = Popen(wav[:-1], shell=True, stdout=PIPE)
-            data = p.stdout.read()
-            waveform, sample_rate = torchaudio.load(io.BytesIO(data))
+            with Popen(wav[:-1], shell=True, stdout=PIPE) as p:
+                audio_bytes, _ = p.communicate()
+                if p.returncode != 0:
+                    raise RuntimeError(
+                        f"Audio pipe command failed ({p.returncode}): {wav}"
+                    )
+            waveform, sample_rate = torchaudio.load(io.BytesIO(audio_bytes))
         else:
             waveform, sample_rate = torchaudio.load(wav)
         return waveform, sample_rate

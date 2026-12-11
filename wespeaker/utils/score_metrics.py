@@ -14,6 +14,23 @@ import matplotlib.pyplot as plt
 import sys
 
 
+def load_scores_and_labels(scores_file):
+    """Read trial scores and binary target labels from a 4-column score file.
+
+    Accepts both ``target`` and ``tgt`` as positive labels.
+    """
+    scores = []
+    labels = []
+    with open(scores_file, 'r', encoding='utf-8') as f:
+        for line in f:
+            tokens = line.strip().split()
+            if not tokens:
+                continue
+            scores.append(float(tokens[2]))
+            labels.append(tokens[3] in ('target', 'tgt'))
+    return np.asarray(scores, dtype=np.float64), np.asarray(labels, dtype=bool)
+
+
 def compute_norm_counts(scores, edges, wghts=None):
     """ computes normalized (and optionally weighted) score counts for the
         bin edges.
@@ -37,9 +54,9 @@ def compute_pmiss_pfa(scores, labels, weights=None):
     tgt_scores = scores[labels == 1]  # target trial scores
     imp_scores = scores[labels == 0]  # impostor trial scores
 
-    resol = max(
+    resol = int(max(
         [np.count_nonzero(labels == 0),
-         np.count_nonzero(labels == 1), 1.e6])
+         np.count_nonzero(labels == 1), 1e6]))
     edges = np.linspace(np.min(scores), np.max(scores), resol)
 
     if weights is not None:
@@ -82,15 +99,30 @@ def compute_eer(fnr, fpr, scores=None):
     """
 
     diff_pm_fa = fnr - fpr
-    x1 = np.flatnonzero(diff_pm_fa >= 0)[0]
-    x2 = np.flatnonzero(diff_pm_fa < 0)[-1]
-    a = (fnr[x1] - fpr[x1]) / (fpr[x2] - fpr[x1] - (fnr[x2] - fnr[x1]))
+    ge_idx = np.flatnonzero(diff_pm_fa >= 0)
+    lt_idx = np.flatnonzero(diff_pm_fa < 0)
+    if ge_idx.size == 0:
+        eer = float(fnr[-1])
+        thres_idx = len(fnr) - 1
+    elif lt_idx.size == 0:
+        eer = float(fnr[0])
+        thres_idx = 0
+    else:
+        x1 = ge_idx[0]
+        x2 = lt_idx[-1]
+        denom = fpr[x2] - fpr[x1] - (fnr[x2] - fnr[x1])
+        if denom == 0:
+            eer = float(fnr[x1])
+        else:
+            a = (fnr[x1] - fpr[x1]) / denom
+            eer = float(fnr[x1] + a * (fnr[x2] - fnr[x1]))
+        thres_idx = x1
 
     if scores is not None:
         score_sort = np.sort(scores)
-        return fnr[x1] + a * (fnr[x2] - fnr[x1]), score_sort[x1]
+        return eer, score_sort[thres_idx]
 
-    return fnr[x1] + a * (fnr[x2] - fnr[x1])
+    return eer
 
 
 def compute_c_norm(fnr, fpr, p_target, c_miss=1, c_fa=1):
@@ -127,7 +159,7 @@ def plot_det_curve(fnr, fpr, save_path=None):
         0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1,
         0.2, 0.4
     ]
-    xytick_labels = map(str, [x * 100 for x in xytick])
+    xytick_labels = [str(x * 100) for x in xytick]
 
     plt.plot(p_fa, p_miss, 'r')
     plt.xticks(norm.ppf(xytick), xytick_labels)
@@ -137,12 +169,14 @@ def plot_det_curve(fnr, fpr, save_path=None):
     plt.xlabel("false-alarm rate [%]", fontsize=12)
     plt.ylabel("false-reject rate [%]", fontsize=12)
     eer = compute_eer(fnr, fpr)
-    plt.plot(norm.ppf(eer), norm.ppf(eer), 'o')
+    eer_clipped = float(np.clip(eer, 1e-6, 1.0 - 1e-6))
+    text_pos = float(np.clip(eer + 0.05, 1e-6, 1.0 - 1e-6))
+    plt.plot(norm.ppf(eer_clipped), norm.ppf(eer_clipped), 'o')
     plt.annotate(
         "EER = %.2f%%" % (eer * 100),
-        xy=(norm.ppf(eer), norm.ppf(eer)),
+        xy=(norm.ppf(eer_clipped), norm.ppf(eer_clipped)),
         xycoords='data',
-        xytext=(norm.ppf(eer + 0.05), norm.ppf(eer + 0.05)),
+        xytext=(norm.ppf(text_pos), norm.ppf(text_pos)),
         textcoords='data',
         arrowprops=dict(arrowstyle="-|>",
                         connectionstyle="arc3, rad=+0.2",

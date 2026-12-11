@@ -41,7 +41,9 @@ class LmdbData:
         return key, value
 
     def __del__(self):
-        self.db.close()
+        db = getattr(self, 'db', None)
+        if db is not None:
+            db.close()
 
 
 if __name__ == '__main__':

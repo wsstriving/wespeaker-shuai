@@ -12,9 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import numpy as np
 import random
+import warnings
+
+import numpy as np
 from scipy import signal
+
+warnings.warn(
+    "wespeaker.dataset.dataset_utils_deprecated is deprecated and will be "
+    "removed in a future major release. Please migrate to "
+    "wespeaker.dataset.dataset_utils.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 
 def get_random_chunk(data, chunk_len):

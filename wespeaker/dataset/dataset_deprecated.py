@@ -13,6 +13,14 @@
 # limitations under the License.
 
 import random
+import warnings
+
+warnings.warn(
+    "wespeaker.dataset.dataset_deprecated is deprecated and will be removed "
+    "in a future major release. Please migrate to wespeaker.dataset.dataset.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 import numpy as np
 import torch
 from torch.utils.data import Dataset

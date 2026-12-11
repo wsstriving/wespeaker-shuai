@@ -13,7 +13,16 @@
 # limitations under the License.
 
 from contextlib import nullcontext
+import warnings
+
 import tableprint as tp
+
+warnings.warn(
+    "wespeaker.utils.executor_deprecated is deprecated and will be removed "
+    "in a future major release. Please migrate to wespeaker.utils.executor.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 import torch
 import torchnet as tnt

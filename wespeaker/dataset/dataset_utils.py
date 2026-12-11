@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import random
+
 import torch
 
 
@@ -21,33 +22,34 @@ def apply_cmvn(feats, norm_mean=True, norm_var=False):
     if norm_mean:
         feats = feats - torch.mean(feats, dim=1, keepdim=True)
     if norm_var:
-        feats = feats / torch.sqrt(torch.var(feats, dim=1, keepdim=True) + 1e-7)
+        unbiased = feats.size(1) > 1
+        feats = feats / torch.sqrt(
+            torch.var(feats, dim=1, unbiased=unbiased, keepdim=True) + 1e-7)
 
     return feats
 
 
 def spec_aug(feats, num_t_mask=1, num_f_mask=1, max_t=10, max_f=8, prob=0.6):
-    # feats batch: (B,T,F)
-    # do spec_aug on all batch samples using a same group of params randomly
-    # TODO (hongji): do spec_aug on each sample separately
+    """Apply SpecAugment without breaking autograd for trainable frontends."""
     if random.random() < prob:
-        x = feats
-        assert isinstance(x, torch.Tensor)
-        # y = x.clone().detach()
-        y = x.detach()  # inplace operation
-        _, max_frames, max_freq = y.shape
+        if not isinstance(feats, torch.Tensor):
+            raise TypeError(
+                f"Expected torch.Tensor for spec_aug, got {type(feats)}."
+            )
+        _, max_frames, max_freq = feats.shape
+        mask = torch.ones_like(feats)
         # time mask
-        for i in range(num_t_mask):
+        for _ in range(num_t_mask):
             start = random.randint(0, max_frames - 1)
             length = random.randint(1, max_t)
             end = min(max_frames, start + length)
-            y[:, start:end, :] = 0
+            mask[:, start:end, :] = 0
         # freq mask
-        for i in range(num_f_mask):
+        for _ in range(num_f_mask):
             start = random.randint(0, max_freq - 1)
             length = random.randint(1, max_f)
             end = min(max_freq, start + length)
-            y[:, :, start:end] = 0
-        feats = y
+            mask[:, :, start:end] = 0
+        feats = feats * mask
 
     return feats
