@@ -48,14 +48,18 @@ def _propagate_diag_var_bn(var_diag, bn):
     Returns:
         (B, D_out) diagonal covariance after the layer.
     """
-    return var_diag / (bn.running_var + bn.eps) * bn.weight ** 2
+    scale = 1.0 / (bn.running_var + bn.eps)
+    if bn.weight is not None:
+        scale = scale * (bn.weight ** 2)
+    return var_diag * scale
 
 
 def _propagate_diag_var_linear(var_diag, linear):
     """Propagate a diagonal covariance through a Linear layer.
 
-    The full covariance becomes ``W diag(v) W^T``; only its diagonal is
-    kept, which is what the downstream scoring uses.
+    The full covariance becomes ``W diag(v) W^T``; its diagonal is
+    ``sum_j W_{ij}^2 v_j``, computed directly in O(B * D_in * D_out) without
+    materializing a dense ``(B, D, D)`` matrix.
 
     Args:
         var_diag: (B, D) diagonal covariance before the layer.
@@ -64,10 +68,7 @@ def _propagate_diag_var_linear(var_diag, linear):
     Returns:
         (B, out_features) diagonal covariance after the layer.
     """
-    var = torch.matmul(
-        linear.weight,
-        torch.matmul(torch.diag_embed(var_diag), linear.weight.T))
-    return torch.diagonal(var, dim1=-2, dim2=-1)
+    return F.linear(var_diag, linear.weight ** 2)
 
 
 class U_CUBE_XI_ECAPA_TDNN(ecapa_tdnn.ECAPA_TDNN):

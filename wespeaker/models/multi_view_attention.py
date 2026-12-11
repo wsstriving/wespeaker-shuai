@@ -89,7 +89,7 @@ class MultiViewSelfAttention(nn.Module):
                          half_windows[:, None, None])  # (H, T, T)
         allowed_heads = allowed_heads.unsqueeze(0).expand(B, -1, -1, -1)
 
-        neg_inf = -1e9
+        neg_inf = torch.finfo(logits.dtype).min
         logits = torch.where(
             allowed_heads, logits,
             torch.tensor(neg_inf, device=device, dtype=logits.dtype))
@@ -110,7 +110,7 @@ class MultiViewSelfAttention(nn.Module):
 
 
 class MultiViewTransformerEncoderLayer(nn.Module):
-    """Pre-norm transformer layer built on :class:`MultiViewSelfAttention`."""
+    """Post-norm transformer layer built on :class:`MultiViewSelfAttention`."""
 
     def __init__(self, embed_dim, num_heads, ff_hidden=2048, dropout=0.2):
         super().__init__()

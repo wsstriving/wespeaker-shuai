@@ -57,7 +57,8 @@ class TSDP(nn.Module):
 
     def forward(self, x):
         # The last dimension is the temporal axis
-        pooling_std = torch.sqrt(torch.var(x, dim=-1) + 1e-7)
+        unbiased = x.size(-1) > 1
+        pooling_std = torch.sqrt(torch.var(x, dim=-1, unbiased=unbiased) + 1e-7)
         pooling_std = pooling_std.flatten(start_dim=1)
         return pooling_std
 
@@ -79,8 +80,9 @@ class TSTP(nn.Module):
 
     def forward(self, x):
         # The last dimension is the temporal axis
+        unbiased = x.size(-1) > 1
         pooling_mean = x.mean(dim=-1)
-        pooling_std = torch.sqrt(torch.var(x, dim=-1) + 1e-7)
+        pooling_std = torch.sqrt(torch.var(x, dim=-1, unbiased=unbiased) + 1e-7)
         pooling_mean = pooling_mean.flatten(start_dim=1)
         pooling_std = pooling_std.flatten(start_dim=1)
         stats = torch.cat((pooling_mean, pooling_std), 1)
@@ -129,9 +131,11 @@ class ASTP(nn.Module):
         assert len(x.shape) == 3
 
         if self.global_context_att:
+            unbiased = x.size(-1) > 1
             context_mean = torch.mean(x, dim=-1, keepdim=True).expand_as(x)
             context_std = torch.sqrt(
-                torch.var(x, dim=-1, keepdim=True) + 1e-7).expand_as(x)
+                torch.var(x, dim=-1, unbiased=unbiased, keepdim=True) +
+                1e-7).expand_as(x)
             x_in = torch.cat((x, context_mean, context_std), dim=1)
         else:
             x_in = x
@@ -205,6 +209,9 @@ class ASP(nn.Module):
         )
         return torch.cat([mu, sg], dim=1)
 
+    def get_out_dim(self):
+        return self.out_dim
+
 
 class MHASTP(torch.nn.Module):
     """ Multi head attentive statistics pooling
@@ -234,13 +241,13 @@ class MHASTP(torch.nn.Module):
         self.d_s = d_s
         channel_dims[0], channel_dims[-1] = d_model, d_s
         heads_att_trans = []
-        for i in range(self.head_num):
+        for _ in range(self.head_num):
             att_trans = nn.Sequential()
-            for i in range(layer_num - 1):
+            for j in range(layer_num - 1):
                 att_trans.add_module(
-                    'att_' + str(i),
-                    nn.Conv1d(channel_dims[i], channel_dims[i + 1], 1, 1))
-                att_trans.add_module('tanh' + str(i), nn.Tanh())
+                    'att_' + str(j),
+                    nn.Conv1d(channel_dims[j], channel_dims[j + 1], 1, 1))
+                att_trans.add_module('tanh' + str(j), nn.Tanh())
             att_trans.add_module(
                 'att_' + str(layer_num - 1),
                 nn.Conv1d(channel_dims[layer_num - 1], channel_dims[layer_num],
@@ -393,10 +400,6 @@ class XI(torch.nn.Module):
                 (logprec,
                  self.prior_logprec.repeat(
                      logprec.shape[0], 1).unsqueeze(dim=2)), 2))
-        # Posterior precision
-        Ls = torch.sum(torch.exp(torch.cat(
-            (logprec, self.prior_logprec.repeat(
-                logprec.shape[0], 1).unsqueeze(dim=2)), 2)), dim=2)
         # Posterior mean
         phi = torch.sum(torch.cat(
             (feat, self.prior_mean.repeat(

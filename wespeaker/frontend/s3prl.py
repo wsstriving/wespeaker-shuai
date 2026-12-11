@@ -74,6 +74,16 @@ class S3prlFrontend(nn.Module):
                 if "mask_emb" in name:
                     param.requires_grad_(False)
 
+        if self.layer != -1:
+            for param in self.featurizer.parameters():
+                param.requires_grad_(False)
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.frozen:
+            self.upstream.eval()
+        return self
+
     def output_size(self):
         return self.featurizer.output_size
 

@@ -70,8 +70,15 @@ def get_projection(conf):
                                  t=conf.get('t', 3),
                                  lanbuda=conf.get('lanbuda', 0.7),
                                  margin_type=conf.get('margin_type', 'C'))
-    else:
+    elif conf['project_type'] in ('softmax', 'linear'):
         projection = Linear(conf['embed_dim'], conf['num_class'])
+    else:
+        raise ValueError(
+            f"Unsupported project_type '{conf['project_type']}'. Expected one "
+            "of: 'add_margin', 'arc_margin', 'arc_margin_uncertainty', "
+            "'arc_margin_intertopk_subcenter', 'sphere', 'ham_margin', "
+            "'sphereface2', 'softmax', 'linear'."
+        )
 
     return projection
 
@@ -143,25 +150,21 @@ class SphereFace2(nn.Module):
         cos = F.linear(F.normalize(input), F.normalize(self.weight))
 
         if self.margin_type == 'A':  # arcface type
-            sin = torch.sqrt(1.0 - torch.pow(cos, 2))
+            sin = torch.sqrt((1.0 - torch.pow(cos, 2)).clamp(min=1e-7))
             cos_m_theta_p = self.scale * self.fun_g(
                 torch.where(cos > self.th, cos * self.cos_m - sin * self.sin_m,
                             cos - self.mmm), self.t) + self.bias[0][0]
             cos_m_theta_n = self.scale * self.fun_g(
                 cos * self.cos_m + sin * self.sin_m, self.t) + self.bias[0][0]
-            cos_p_theta = self.lanbuda * torch.log(
-                1 + torch.exp(-1.0 * cos_m_theta_p))
-            cos_n_theta = (
-                1 - self.lanbuda) * torch.log(1 + torch.exp(cos_m_theta_n))
+            cos_p_theta = self.lanbuda * F.softplus(-cos_m_theta_p)
+            cos_n_theta = (1 - self.lanbuda) * F.softplus(cos_m_theta_n)
         else:  # cosface type
             cos_m_theta_p = self.scale * (self.fun_g(cos, self.t) -
                                           self.margin) + self.bias[0][0]
             cos_m_theta_n = self.scale * (self.fun_g(cos, self.t) +
                                           self.margin) + self.bias[0][0]
-            cos_p_theta = self.lanbuda * torch.log(
-                1 + torch.exp(-1.0 * cos_m_theta_p))
-            cos_n_theta = (
-                1 - self.lanbuda) * torch.log(1 + torch.exp(cos_m_theta_n))
+            cos_p_theta = self.lanbuda * F.softplus(-cos_m_theta_p)
+            cos_n_theta = (1 - self.lanbuda) * F.softplus(cos_m_theta_n)
 
         target_mask = input.new_zeros(cos.size())
         target_mask.scatter_(1, label.view(-1, 1).long(), 1.0)
@@ -228,7 +231,7 @@ class ArcMarginProduct(nn.Module):
 
     def forward(self, input, label):
         cosine = F.linear(F.normalize(input), F.normalize(self.weight))
-        sine = torch.sqrt(1.0 - torch.pow(cosine, 2))
+        sine = torch.sqrt((1.0 - torch.pow(cosine, 2)).clamp(min=1e-7))
         phi = cosine * self.cos_m - sine * self.sin_m
         if self.easy_margin:
             phi = torch.where(cosine > 0, phi, cosine)
@@ -306,7 +309,7 @@ class ArcMarginProduct_uncertainty(nn.Module):
 
     def forward(self, input, covariance, label):
         cosine = F.linear(F.normalize(input), F.normalize(self.weight))
-        sine = torch.sqrt(1.0 - torch.pow(cosine, 2))
+        sine = torch.sqrt((1.0 - torch.pow(cosine, 2)).clamp(min=1e-7))
         phi = cosine * self.cos_m - sine * self.sin_m
         if self.easy_margin:
             phi = torch.where(cosine > 0, phi, cosine)
@@ -441,7 +444,7 @@ class ArcMarginProduct_intertopk_subcenter(nn.Module):
             cosine, (-1, self.out_features, self.K))  # (batch, out_dim, k)
         cosine, _ = torch.max(cosine, 2)  # (batch, out_dim)
 
-        sine = torch.sqrt(1.0 - torch.pow(cosine, 2))
+        sine = torch.sqrt((1.0 - torch.pow(cosine, 2)).clamp(min=1e-7))
         phi = cosine * self.cos_m - sine * self.sin_m
         phi_mp = cosine * self.cos_mp + sine * self.sin_mp
 
@@ -512,12 +515,9 @@ class AddMarginProduct(nn.Module):
         output *= self.scale
         return output
 
-    def __repr__(self):
-        return self.__class__.__name__ + '(' \
-            + 'in_features=' + str(self.in_features) \
-            + ', out_features=' + str(self.out_features) \
-            + ', scale=' + str(self.scale) \
-            + ', margin=' + str(self.margin) + ')'
+    def extra_repr(self):
+        return 'in_features={}, out_features={}, scale={}, margin={}'.format(
+            self.in_features, self.out_features, self.scale, self.margin)
 
 
 class SphereProduct(nn.Module):
@@ -541,7 +541,7 @@ class SphereProduct(nn.Module):
         self.iter = 0
         self.weight = nn.Parameter(torch.FloatTensor(out_features,
                                                      in_features))
-        nn.init.xavier_uniform(self.weight)
+        nn.init.xavier_uniform_(self.weight)
 
         # duplication formula
         self.mlambda = [
@@ -549,7 +549,10 @@ class SphereProduct(nn.Module):
             lambda x: 4 * x**3 - 3 * x, lambda x: 8 * x**4 - 8 * x**2 + 1,
             lambda x: 16 * x**5 - 20 * x**3 + 5 * x
         ]
-        assert self.margin < 6
+        if self.margin >= 6:
+            raise ValueError(
+                f"SphereProduct margin must be < 6, got {self.margin}."
+            )
 
     def forward(self, input, label):
         # lambda = max(lambda_min,base*(1+gamma*iteration)^(-power))
@@ -561,23 +564,21 @@ class SphereProduct(nn.Module):
         cos_theta = F.linear(F.normalize(input), F.normalize(self.weight))
         cos_theta = cos_theta.clamp(-1, 1)
         cos_m_theta = self.mlambda[self.margin](cos_theta)
-        theta = cos_theta.data.acos()
-        k = (self.margin * theta / 3.14159265).floor()
+        theta = cos_theta.detach().acos()
+        k = (self.margin * theta / math.pi).floor()
         phi_theta = ((-1.0)**k) * cos_m_theta - 2 * k
         NormOfFeature = torch.norm(input, 2, 1)
         one_hot = input.new_zeros(cos_theta.size())
-        one_hot.scatter_(1, label.view(-1, 1), 1)
+        one_hot.scatter_(1, label.view(-1, 1).long(), 1)
         output = (one_hot * (phi_theta - cos_theta) /
                   (1 + self.lamb)) + cos_theta
         output *= NormOfFeature.view(-1, 1)
 
         return output
 
-    def __repr__(self):
-        return self.__class__.__name__ + '(' \
-            + 'in_features=' + str(self.in_features) \
-            + ', out_features=' + str(self.out_features) \
-            + ', margin=' + str(self.margin) + ')'
+    def extra_repr(self):
+        return 'in_features={}, out_features={}, margin={}'.format(
+            self.in_features, self.out_features, self.margin)
 
 
 class HyperbolicAMSoftmax(nn.Module):
@@ -623,32 +624,37 @@ class HyperbolicAMSoftmax(nn.Module):
 
     def poincare_distance(self, x: torch.Tensor, y: torch.Tensor,
                           eps: float = 1e-5) -> torch.Tensor:
-        """Compute Poincare distance between points on the ball."""
-        x_norm = torch.norm(x, dim=-1, keepdim=True).clamp(max=1 - eps)
-        y_norm = torch.norm(y, dim=-1, keepdim=True).clamp(max=1 - eps)
-        diff = x - y
-        diff_norm = torch.norm(diff, dim=-1, keepdim=True)
+        """Compute Poincare distance on the ball of curvature ``c``."""
+        c = self.curvature
+        x_sq = torch.sum(x * x, dim=-1, keepdim=True)
+        y_sq = torch.sum(y * y, dim=-1, keepdim=True)
+        diff_sq = torch.sum((x - y).pow(2), dim=-1, keepdim=True)
 
-        num = 2 * diff_norm.pow(2)
-        denom = (1 - x_norm.pow(2)) * (1 - y_norm.pow(2))
-        # Clamp to ensure argument >= 1 for acosh stability
-        return torch.acosh((1 + num / denom.clamp_min(eps)).clamp(min=1.0 + eps))
+        num = 2.0 * c * diff_sq
+        denom = (1.0 - c * x_sq).clamp(min=eps) * (1.0 - c * y_sq).clamp(
+            min=eps)
+        arg = (1.0 + num / denom).clamp(min=1.0 + eps)
+        return torch.acosh(arg) / (c ** 0.5)
 
-    def forward(self, input, label):
+    def forward(self, input, label, eps: float = 1e-5):
         # Project embeddings and class centers to Poincare ball
-        x_hyp = self.proj_to_ball(input)
-        w_hyp = self.proj_to_ball(self.weight)
+        x_hyp = self.proj_to_ball(input, eps=eps)
+        w_hyp = self.proj_to_ball(self.weight, eps=eps)
 
-        # Compute pairwise Poincare distances: (B, out_features)
-        B, D = x_hyp.shape
-        C = w_hyp.shape[0]
-        x_exp = x_hyp.unsqueeze(1).expand(B, C, D)
-        w_exp = w_hyp.unsqueeze(0).expand(B, C, D)
-        dist = self.poincare_distance(x_exp, w_exp).squeeze(-1)
+        # Pairwise Poincare distances in O(B * C) memory without (B, C, D) copy
+        c = self.curvature
+        x_sq = torch.sum(x_hyp * x_hyp, dim=-1, keepdim=True)  # (B, 1)
+        w_sq = torch.sum(w_hyp * w_hyp, dim=-1).unsqueeze(0)  # (1, C)
+        diff_sq = (x_sq + w_sq - 2.0 * torch.matmul(x_hyp, w_hyp.T)).clamp(
+            min=0.0)
+        denom = (1.0 - c * x_sq).clamp(min=eps) * (1.0 - c * w_sq).clamp(
+            min=eps)
+        arg = (1.0 + 2.0 * c * diff_sq / denom).clamp(min=1.0 + eps)
+        dist = torch.acosh(arg) / (c ** 0.5)
 
         # Add margin to correct class distances
         margin = torch.zeros_like(dist)
-        margin.scatter_(1, label.view(-1, 1), self.margin)
+        margin.scatter_(1, label.view(-1, 1).long(), self.margin)
         dist_m = dist + margin
 
         # Convert distance to logits (smaller distance = higher logit)

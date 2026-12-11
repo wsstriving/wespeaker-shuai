@@ -12,42 +12,51 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import logging
 import os
-import torch
+
 import fire
+import torch
 import yaml
 
-from wespeaker.models.speaker_model import get_speaker_model
 from wespeaker.models.repvgg import repvgg_model_convert
+from wespeaker.models.speaker_model import get_speaker_model
 from wespeaker.utils.utils import parse_config_or_kwargs
+
+logger = logging.getLogger(__name__)
 
 
 def convert(config='conf/config.yaml', **kwargs):
     configs = parse_config_or_kwargs(config, **kwargs)
+    load_path = configs.get('load', '')
+    if not load_path or not os.path.isfile(load_path):
+        raise FileNotFoundError(
+            f"RepVGG checkpoint not found: '{load_path}'"
+        )
+
     speaker_model = get_speaker_model(
         configs['model'])(**configs['model_args'])
-    configs['model_args']['deploy'] = True
-    # save new configs for testing and deploying
-    # NOTE: 'deploy': true
-    saved_config_path = os.path.join(configs['exp_dir'], 'config.yaml')
-    with open(saved_config_path, 'w') as fout:
-        data = yaml.dump(configs)
-        fout.write(data)
 
-    if os.path.isfile(configs['load']):
-        print("==> Loading checkpoint '{}'".format(configs['load']))
-        checkpoint = torch.load(configs['load'])
+    logger.info("Loading checkpoint '%s'", load_path)
+    checkpoint = torch.load(load_path, map_location='cpu', weights_only=False)
+    if isinstance(checkpoint, dict):
         if 'state_dict' in checkpoint:
             checkpoint = checkpoint['state_dict']
         elif 'model' in checkpoint:
             checkpoint = checkpoint['model']
-        ckpt = {k.replace('module.', ''): v for k, v in checkpoint.items()}
-        speaker_model.load_state_dict(ckpt, strict=False)
-    else:
-        print('no checkpoint')
+    ckpt = {k.replace('module.', ''): v for k, v in checkpoint.items()}
+    speaker_model.load_state_dict(ckpt, strict=False)
+
     repvgg_model_convert(speaker_model, save_path=configs['save'])
-    print("==> Saving convert model to '{}'".format(configs['save']))
+    logger.info("Saved converted RepVGG model to '%s'", configs['save'])
+
+    # Save updated config with deploy=True only after conversion succeeds
+    configs['model_args']['deploy'] = True
+    saved_config_path = os.path.join(configs['exp_dir'], 'config.yaml')
+    with open(saved_config_path, 'w', encoding='utf-8') as fout:
+        yaml.safe_dump(configs, fout)
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO)
     fire.Fire(convert)

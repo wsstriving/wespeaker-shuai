@@ -63,7 +63,7 @@ class SimAMBasicBlock(nn.Module):
         return out
 
     def SimAM(self, X, lambda_p=1e-4):
-        n = X.shape[2] * X.shape[3] - 1
+        n = max(X.shape[2] * X.shape[3] - 1, 1)
         d = (X - X.mean(dim=[2, 3], keepdim=True)).pow(2)
         v = d.sum(dim=[2, 3], keepdim=True) / n
         E_inv = d / (4 * (v + lambda_p)) + 0.5
@@ -131,10 +131,17 @@ def SimAM_ResNet100(in_planes):
     return ResNet(in_planes, SimAMBasicBlock, [6, 16, 24, 3])
 
 
-class SimAM_ResNet34_ASP(nn.Module):
-    def __init__(self, in_planes=64, embed_dim=256, acoustic_dim=80, dropout=0):
-        super(SimAM_ResNet34_ASP, self).__init__()
-        self.front = SimAM_ResNet34(in_planes)
+class _SimAMResNetASP(nn.Module):
+    """Shared base for SimAM-ResNet + ASP speaker models.
+
+    Preserves exact submodule attribute names (``front``, ``pooling``,
+    ``bottleneck``) for checkpoint compatibility.
+    """
+
+    def __init__(self, front_fn, in_planes=64, embed_dim=256,
+                 acoustic_dim=80, dropout=0):
+        super().__init__()
+        self.front = front_fn(in_planes)
         self.pooling = pooling_layers.ASP(in_planes, acoustic_dim)
         self.bottleneck = nn.Linear(self.pooling.out_dim, embed_dim)
         self.drop = nn.Dropout(dropout) if dropout else None
@@ -149,22 +156,18 @@ class SimAM_ResNet34_ASP(nn.Module):
         return x
 
 
-class SimAM_ResNet100_ASP(nn.Module):
+class SimAM_ResNet34_ASP(_SimAMResNetASP):
     def __init__(self, in_planes=64, embed_dim=256, acoustic_dim=80, dropout=0):
-        super(SimAM_ResNet100_ASP, self).__init__()
-        self.front = SimAM_ResNet100(in_planes)
-        self.pooling = pooling_layers.ASP(in_planes, acoustic_dim)
-        self.bottleneck = nn.Linear(self.pooling.out_dim, embed_dim)
-        self.drop = nn.Dropout(dropout) if dropout else None
+        super().__init__(SimAM_ResNet34, in_planes=in_planes,
+                         embed_dim=embed_dim, acoustic_dim=acoustic_dim,
+                         dropout=dropout)
 
-    def forward(self, x):
-        x = x.permute(0, 2, 1)
-        x = self.front(x.unsqueeze(dim=1))
-        x = self.pooling(x)
-        if self.drop:
-            x = self.drop(x)
-        x = self.bottleneck(x)
-        return x
+
+class SimAM_ResNet100_ASP(_SimAMResNetASP):
+    def __init__(self, in_planes=64, embed_dim=256, acoustic_dim=80, dropout=0):
+        super().__init__(SimAM_ResNet100, in_planes=in_planes,
+                         embed_dim=embed_dim, acoustic_dim=acoustic_dim,
+                         dropout=dropout)
 
 
 if __name__ == '__main__':
@@ -172,7 +175,7 @@ if __name__ == '__main__':
     model = SimAM_ResNet34_ASP(embed_dim=256)
     model.eval()
     out = model(x)
-    print(out[-1].size())
+    print(out.size())
 
     num_params = sum(p.numel() for p in model.parameters())
     print("{} M".format(num_params / 1e6))

@@ -16,10 +16,10 @@
 '''The implementation of Gemini-DF-ResNet.
 
 Reference:
-[1] Liu, Tianchi, et al. "Golden Gemini is All You Need: Finding the 
+[1] Liu, Tianchi, et al. "Golden Gemini is All You Need: Finding the
     Sweet Spots for Speaker Verification." arXiv:2312.03620 (2023).
-[2] Liu, Bei, et al. "DF-ResNet: Boosting Speaker Verification Performance 
-    with Depth-First Design." INTERSPEECH. 2022. 
+[2] Liu, Bei, et al. "DF-ResNet: Boosting Speaker Verification Performance
+    with Depth-First Design." INTERSPEECH. 2022.
 '''
 import torch
 import torch.nn as nn
@@ -32,8 +32,8 @@ class Inverted_Bottleneck(nn.Module):
         super(Inverted_Bottleneck, self).__init__()
         self.conv1 = nn.Conv2d(dim, 4 * dim, kernel_size=1, bias=False)
         self.bn1 = nn.BatchNorm2d(4 * dim)
-        self.conv2 = nn.Conv2d(4 * dim, 4 * dim, 
-                               kernel_size=3, padding=1, groups=4 * dim, 
+        self.conv2 = nn.Conv2d(4 * dim, 4 * dim,
+                               kernel_size=3, padding=1, groups=4 * dim,
                                bias=False)
         self.bn2 = nn.BatchNorm2d(4 * dim)
         self.conv3 = nn.Conv2d(4 * dim, dim, kernel_size=1, bias=False)
@@ -119,7 +119,7 @@ class Gemini_DF_ResNet(nn.Module):
         return out
 
     def get_frame_level_feat(self, x):
-        # for outer interface 
+        # for outer interface
         out = self._get_frame_level_feat(x)
         out = out.transpose(1, 3)
         out = torch.flatten(out, 2, -1)

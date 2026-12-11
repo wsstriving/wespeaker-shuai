@@ -260,32 +260,45 @@ class whisper_encoder(torch.nn.Module):
         if self.frozen:
             for param in self.encoder.parameters():
                 param.requires_grad_(False)
+            self.encoder.eval()
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.frozen:
+            self.encoder.eval()
+        return self
 
     def _download_whisper_model(self, model_path='whisper_hub/large-v2.pt'):
         download_dir = os.path.dirname(model_path)
-        if not os.path.exists(download_dir):
-            os.makedirs(download_dir)
+        if download_dir:
+            os.makedirs(download_dir, exist_ok=True)
         if not os.path.isfile(model_path):
-            print("Downloading large-v2.pt ...")
+            logging.info("Downloading large-v2.pt ...")
             url = 'https://openaipublic.azureedge.net/main/whisper/models/' \
                 '81f7c96c852ee8fc832187b0132e569d6c3065a3252ed18e56effd0b6a73e524/' \
                 'large-v2.pt'
 
             urllib.request.urlretrieve(url, model_path)
 
-            md5 = hashlib.md5(open(model_path, 'rb').read()).hexdigest()
+            hasher = hashlib.md5()
+            with open(model_path, 'rb') as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b''):
+                    hasher.update(chunk)
+            md5 = hasher.hexdigest()
 
             if md5 != "668764447eeda98eeba5ef7bfcb4cc3d":
-                print("Wrong md5sum of large-v2.pt")
+                logging.error("Wrong md5sum of large-v2.pt")
                 os.remove(model_path)
                 raise ValueError("MD5 checksum does not match!")
         else:
-            print("Model already downloaded.")
+            logging.info("Model already downloaded.")
 
     def _load_pretrained_weights(self, model_path):
-        print(f"Loading pretrained weights from {model_path}...")
+        logging.info("Loading pretrained weights from %s...", model_path)
 
-        state_dict = torch.load(model_path, map_location=torch.device('cpu'))
+        state_dict = torch.load(
+            model_path, map_location=torch.device('cpu'), weights_only=False
+        )
         state_dict = state_dict['model_state_dict']
 
         new_state_dict = {}
@@ -295,7 +308,7 @@ class whisper_encoder(torch.nn.Module):
 
         missing_keys, unexpected_keys = self.encoder.load_state_dict(
             new_state_dict, strict=False)
-        print("Pretrained weights loaded successfully.")
+        logging.info("Pretrained weights loaded successfully.")
         for key in missing_keys:
             logging.warning('missing tensor: {}'.format(key))
         for key in unexpected_keys:
@@ -317,5 +330,9 @@ class whisper_encoder(torch.nn.Module):
 
         feat = feat.transpose(1, 2)
         # (B,T,F)
-        x = self.encoder(feat)
+        if self.frozen:
+            with torch.no_grad():
+                x = self.encoder(feat)
+        else:
+            x = self.encoder(feat)
         return x, None

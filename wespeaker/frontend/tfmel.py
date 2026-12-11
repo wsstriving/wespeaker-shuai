@@ -87,14 +87,19 @@ class FbankAug(nn.Module):
         if dim == 1:
             D = fea
             width_range = self.freq_mask_width
+            start_bin = self.freq_start_bin
         else:
             D = time
             width_range = self.time_mask_width
+            start_bin = 0
         mask_len = torch.randint(
             width_range[0], width_range[1], (batch, 1),
             device=x.device).unsqueeze(2)
+        max_len = int(mask_len.max().item())
+        low = min(start_bin, max(0, D - 1))
+        high = max(low + 1, D - max_len)
         mask_pos = torch.randint(
-            self.freq_start_bin, max(1, D - mask_len.max()),
+            low, high,
             (batch, 1), device=x.device).unsqueeze(2)
         arange = torch.arange(D, device=x.device).view(1, 1, -1)
         mask = (mask_pos <= arange) * (arange < (mask_pos + mask_len))
@@ -166,7 +171,7 @@ class SpectralFeaturesTF(nn.Module):
                     0.5 - 0.5 * (np.cos((2 * np.pi * l) / (self.length - 1)))
                     for l in range(self.length)]) ** 0.5
             elif self.window == 'kaiser':
-                self.window = windows.kaiser(self.length)
+                self.window = windows.kaiser(self.length, beta=14.0)
             else:
                 self.window = np.ones(self.length)
         self.window = self.window.astype("float32")
@@ -293,7 +298,7 @@ class TFMelBanks(nn.Module):
         xdtype = x.dtype
         x = x.float()
         with torch.no_grad():
-            with torch.cuda.amp.autocast(enabled=False):
+            with torch.amp.autocast(device_type=x.device.type, enabled=False):
                 x = self.torchfbank(x) + self.eps
                 x = x.log()
                 x = x - torch.mean(x, dim=-1, keepdim=True)
@@ -367,7 +372,7 @@ class TFSpectrogram(nn.Module):
         xdtype = x.dtype
         x = x.float()
         with torch.no_grad():
-            with torch.cuda.amp.autocast(enabled=False):
+            with torch.amp.autocast(device_type=x.device.type, enabled=False):
                 x = self.spectrogram(x) + self.eps
                 x = x.log()
                 x = x - torch.mean(x, dim=-1, keepdim=True)

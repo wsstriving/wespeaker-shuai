@@ -393,7 +393,8 @@ class RepSPKBlock(nn.Module):
         else:
             kernel_value = torch.zeros(
                 (kernel3x3.size(0), kernel3x3.size(1), 5, 5),
-                dtype=kernel3x3.dtype)
+                dtype=kernel3x3.dtype,
+                device=kernel3x3.device)
             kernel_value[:, :, ::2, ::2] = kernel3x3
             return kernel_value
 
