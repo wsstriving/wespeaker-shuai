@@ -4,7 +4,7 @@
 [![Python-Version](https://img.shields.io/badge/Python-3.8--3.12-brightgreen)](https://github.com/wenet-e2e/wespeaker)
 
 [**Roadmap**](ROADMAP.md)
-| [**Docs**](https://wenet.org.cn/wespeaker)
+| [**Docs**](docs/README.md)
 | [**Architecture**](docs/architecture.md)
 | [**Paper**](https://arxiv.org/abs/2210.17016)
 | [**Runtime**](https://github.com/wenet-e2e/wespeaker/tree/master/runtime)
