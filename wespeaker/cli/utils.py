@@ -16,8 +16,25 @@
 import argparse
 
 
-def get_args():
-    parser = argparse.ArgumentParser(description='')
+def str2bool(v) -> bool:
+    """Parse common CLI boolean strings cleanly."""
+    if isinstance(v, bool):
+        return v
+    val = str(v).strip().lower()
+    if val in ('yes', 'true', 't', 'y', '1'):
+        return True
+    if val in ('no', 'false', 'f', 'n', '0'):
+        return False
+    raise argparse.ArgumentTypeError(
+        f"Boolean value expected, got '{v}'."
+    )
+
+
+def get_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description='WeSpeaker command-line interface for speaker '
+                    'embedding extraction, verification, and diarization.'
+    )
     parser.add_argument('-t',
                         '--task',
                         choices=[
@@ -55,8 +72,8 @@ def get_args():
     parser.add_argument(
         '--vblinkf',
         action='store_true',
-        help="whether to use the samresnet34 model pretrained on voxblink2 and"
-             "fintuned on voxceleb2"
+        help="whether to use the samresnet34 model pretrained on voxblink2 "
+             "and finetuned on voxceleb2"
     )
     parser.add_argument(
         '--w2vbert2_mfa',
@@ -72,15 +89,15 @@ def get_args():
     parser.add_argument('--device',
                         type=str,
                         default='cpu',
-                        help="device type (most commonly cpu or cuda,"
-                             "but also potentially mps, xpu, xla or meta)"
+                        help="device type (most commonly cpu or cuda, "
+                             "but also potentially mps, xpu, xla or meta) "
                              "and optional device ordinal for the device type.")
     parser.add_argument('--audio_file', help='audio file')
     parser.add_argument('--audio_file2',
                         help='audio file2, specifically for similarity task')
     parser.add_argument('--wav_scp',
-                        help='path to wav.scp, for extract and saving '
-                        'kaldi-stype embeddings')
+                        help='path to wav.scp, for extracting and saving '
+                             'kaldi-style embeddings')
     parser.add_argument('--resample_rate',
                         type=int,
                         default=16000,
@@ -91,7 +108,7 @@ def get_args():
     parser.add_argument('--output_file',
                         default=None,
                         help='output file to save speaker embedding '
-                        'or save diarization result')
+                             'or save diarization result')
     # diarization params
     parser.add_argument('--diar_min_duration',
                         type=float,
@@ -114,8 +131,8 @@ def get_args():
                         default=32,
                         help='batch size for embedding extraction')
     parser.add_argument('--diar_subseg_cmn',
-                        type=bool,
+                        type=str2bool,
                         default=True,
                         help='do cmn after or before fbank sub-segmentation')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     return args

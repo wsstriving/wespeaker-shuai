@@ -14,77 +14,168 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
-import requests
-import sys
-from pathlib import Path
-import tarfile
-import zipfile
-from urllib.request import urlretrieve
+"""Pretrained model registry and safe archive downloader for WeSpeaker CLI."""
 
+import logging
+import os
+from pathlib import Path
+import shutil
+import tarfile
+import tempfile
+import zipfile
+
+import requests
 import tqdm
 
+logger = logging.getLogger(__name__)
 
-def download(url: str, dest: str, only_child=True):
-    """download from url to dest"""
-    assert os.path.exists(dest)
-    print("Downloading {} to {}".format(url, dest))
+_DEFAULT_TIMEOUT = 60
+_CHUNK_SIZE = 1024 * 1024  # 1 MiB
+_MODELSCOPE_TREE_URL = (
+    "https://modelscope.cn/api/v1/datasets/wenet/"
+    "wespeaker_pretrained_models/oss/tree"
+)
 
-    def progress_hook(t):
-        last_b = [0]
 
-        def update_to(b=1, bsize=1, tsize=None):
-            if tsize not in (None, -1):
-                t.total = tsize
-            displayed = t.update((b - last_b[0]) * bsize)
-            last_b[0] = b
-            return displayed
-
-        return update_to
-
-    # *.tar.gz
-    name = url.split("?")[0].split("/")[-1]
-    file_path = os.path.join(dest, name)
-    with tqdm.tqdm(
-        unit="B", unit_scale=True, unit_divisor=1024, miniters=1, desc=(name)
-    ) as t:
-        urlretrieve(
-            url, filename=file_path, reporthook=progress_hook(t), data=None
+def _safe_join(dest: str, rel_path: str) -> str:
+    """Resolve ``rel_path`` under ``dest`` and block path traversal."""
+    dest_abs = os.path.abspath(dest)
+    target_abs = os.path.abspath(os.path.join(dest_abs, rel_path))
+    if os.path.commonpath([dest_abs, target_abs]) != dest_abs:
+        raise ValueError(
+            f"Unsafe archive member path '{rel_path}' escapes destination "
+            f"'{dest_abs}'."
         )
-        t.total = t.n
+    return target_abs
 
-    if name.endswith((".tar.gz", ".tar")):
-        with tarfile.open(file_path) as f:
-            if not only_child:
-                f.extractall(dest)
-            else:
-                for tarinfo in f:
-                    if "/" not in tarinfo.name:
-                        continue
-                    name = os.path.basename(tarinfo.name)
-                    fileobj = f.extractfile(tarinfo)
-                    with open(os.path.join(dest, name), "wb") as writer:
-                        writer.write(fileobj.read())
 
-    elif name.endswith(".zip"):
-        with zipfile.ZipFile(file_path, "r") as zip_ref:
-            if not only_child:
-                zip_ref.extractall(dest)
-            else:
-                for member in zip_ref.namelist():
-                    member_path = os.path.relpath(
-                        member, start=os.path.commonpath(zip_ref.namelist())
+def _safe_extract_tar(archive_path: str, dest: str, only_child: bool) -> None:
+    """Safely extract a tar/tar.gz archive using constant-memory streaming."""
+    with tarfile.open(archive_path, "r:*") as tar:
+        members = tar.getmembers()
+        if not only_child:
+            for member in members:
+                if member.issym() or member.islnk():
+                    raise ValueError(
+                        f"Refusing to extract link member '{member.name}'."
                     )
-                    if "/" not in member_path:
-                        continue
-                    name = os.path.basename(member_path)
-                    with zip_ref.open(member_path) as source, open(
-                        os.path.join(dest, name), "wb"
-                    ) as target:
-                        target.write(source.read())
+                target = _safe_join(dest, member.name)
+                if member.isdir():
+                    os.makedirs(target, exist_ok=True)
+                elif member.isfile():
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    src = tar.extractfile(member)
+                    if src is not None:
+                        with src, open(target, "wb") as dst:
+                            shutil.copyfileobj(src, dst)
+        else:
+            for member in members:
+                if not member.isfile():
+                    continue
+                if "/" not in member.name:
+                    continue
+                filename = os.path.basename(member.name)
+                if not filename:
+                    continue
+                target = _safe_join(dest, filename)
+                src = tar.extractfile(member)
+                if src is not None:
+                    with src, open(target, "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+
+
+def _safe_extract_zip(archive_path: str, dest: str, only_child: bool) -> None:
+    """Safely extract a zip archive using constant-memory streaming."""
+    with zipfile.ZipFile(archive_path, "r") as zip_ref:
+        infos = zip_ref.infolist()
+        if not infos:
+            return
+        if not only_child:
+            for info in infos:
+                target = _safe_join(dest, info.filename)
+                if info.is_dir():
+                    os.makedirs(target, exist_ok=True)
+                else:
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    with zip_ref.open(info, "r") as src, open(
+                        target, "wb"
+                    ) as dst:
+                        shutil.copyfileobj(src, dst)
+        else:
+            file_infos = [i for i in infos if not i.is_dir()]
+            if not file_infos:
+                return
+            common_prefix = ""
+            names = [i.filename for i in file_infos]
+            if all("/" in n for n in names):
+                first_parts = {n.split("/", 1)[0] for n in names}
+                if len(first_parts) == 1:
+                    common_prefix = next(iter(first_parts)) + "/"
+            for info in file_infos:
+                rel = info.filename
+                if common_prefix and rel.startswith(common_prefix):
+                    rel = rel[len(common_prefix):]
+                filename = os.path.basename(rel)
+                if not filename:
+                    continue
+                target = _safe_join(dest, filename)
+                with zip_ref.open(info, "r") as src, open(
+                    target, "wb"
+                ) as dst:
+                    shutil.copyfileobj(src, dst)
+
+
+def download(url: str, dest: str, only_child: bool = True) -> None:
+    """Download an archive from ``url`` and extract it safely into ``dest``."""
+    if not os.path.isdir(dest):
+        raise FileNotFoundError(
+            f"Destination directory does not exist: '{dest}'"
+        )
+    logger.info("Downloading %s to %s", url, dest)
+
+    archive_name = url.split("?", 1)[0].rsplit("/", 1)[-1] or "model_archive"
+    fd, tmp_archive = tempfile.mkstemp(
+        prefix=".wespeaker_dl_", suffix="_" + archive_name, dir=dest
+    )
+    os.close(fd)
+    try:
+        with requests.get(
+            url, stream=True, timeout=_DEFAULT_TIMEOUT
+        ) as response:
+            response.raise_for_status()
+            total = int(response.headers.get("content-length", 0)) or None
+            with tqdm.tqdm(
+                total=total,
+                unit="B",
+                unit_scale=True,
+                unit_divisor=1024,
+                miniters=1,
+                desc=archive_name,
+            ) as progress, open(tmp_archive, "wb") as out_f:
+                for chunk in response.iter_content(chunk_size=_CHUNK_SIZE):
+                    if chunk:
+                        out_f.write(chunk)
+                        progress.update(len(chunk))
+
+        if archive_name.endswith((".tar.gz", ".tgz", ".tar")):
+            _safe_extract_tar(tmp_archive, dest, only_child=only_child)
+        elif archive_name.endswith(".zip"):
+            _safe_extract_zip(tmp_archive, dest, only_child=only_child)
+        else:
+            shutil.move(tmp_archive, _safe_join(dest, archive_name))
+            tmp_archive = ""
+    finally:
+        if tmp_archive and os.path.exists(tmp_archive):
+            os.remove(tmp_archive)
 
 
 class Hub(object):
+    """Registry and local cache manager for official pretrained models.
+
+    Models are downloaded from ModelScope and cached under
+    ``$WESPEAKER_HOME/<model_key>/`` (default ``~/.wespeaker/<model_key>/``).
+    """
+
     Assets = {
         "chinese": "cnceleb_resnet34.tar.gz",
         "english": "voxceleb_resnet221_LM.tar.gz",
@@ -92,7 +183,9 @@ class Hub(object):
         "eres2net": "eres2net_cn_commom_200k.tar.gz",
         "vblinkp": "voxblink2_samresnet34.zip",
         "vblinkf": "voxblink2_samresnet34_ft.zip",
-        "w2vbert2_mfa": "voxceleb_voxblink2_w2v_bert2_lora_adapterMFA_lm.tar.gz",
+        "w2vbert2_mfa": (
+            "voxceleb_voxblink2_w2v_bert2_lora_adapterMFA_lm.tar.gz"
+        ),
     }
 
     def __init__(self) -> None:
@@ -100,27 +193,48 @@ class Hub(object):
 
     @staticmethod
     def get_model(lang: str) -> str:
-        if lang not in Hub.Assets.keys():
-            print("ERROR: Unsupported lang {} !!!".format(lang))
-            sys.exit(1)
+        """Return the local cache directory for a Hub model, downloading if needed.
+
+        Args:
+            lang: Registered Hub model key (see :attr:`Hub.Assets`).
+
+        Returns:
+            Path to the directory containing ``avg_model.pt`` and ``config.yaml``.
+
+        Raises:
+            ValueError: If ``lang`` is not a supported Hub asset key.
+            RuntimeError: If the ModelScope API response is malformed or
+                missing the requested archive.
+        """
+        if lang not in Hub.Assets:
+            raise ValueError(
+                f"Unsupported pretrained model '{lang}'. "
+                f"Available models: {sorted(Hub.Assets.keys())}"
+            )
         model = Hub.Assets[lang]
-        wespeaker_home = os.environ.get("WESPEAKER_HOME", Path.home() / ".wespeaker")
+        wespeaker_home = os.environ.get("WESPEAKER_HOME") or str(
+            Path.home() / ".wespeaker"
+        )
         model_dir = os.path.join(wespeaker_home, lang)
-        if not os.path.exists(model_dir):
-            os.makedirs(model_dir)
-        if set(["avg_model.pt", "config.yaml"]).issubset(
-            set(os.listdir(model_dir))
-        ):
+        os.makedirs(model_dir, exist_ok=True)
+        if {"avg_model.pt", "config.yaml"}.issubset(set(os.listdir(model_dir))):
             return model_dir
-        else:
-            response = requests.get(
-                "https://modelscope.cn/api/v1/datasets/wenet/wespeaker_pretrained_models/oss/tree"  # noqa
+
+        response = requests.get(_MODELSCOPE_TREE_URL, timeout=_DEFAULT_TIMEOUT)
+        response.raise_for_status()
+        payload = response.json()
+        data_list = payload.get("Data")
+        if not isinstance(data_list, list):
+            raise RuntimeError(
+                f"Unexpected ModelScope API response format: {payload}"
             )
-            model_info = next(
-                data
-                for data in response.json()["Data"]
-                if data["Key"] == model
+        model_info = next(
+            (item for item in data_list if item.get("Key") == model),
+            None,
+        )
+        if model_info is None or "Url" not in model_info:
+            raise RuntimeError(
+                f"Model archive '{model}' not found in ModelScope registry."
             )
-            model_url = model_info["Url"]
-            download(model_url, model_dir)
-            return model_dir
+        download(model_info["Url"], model_dir)
+        return model_dir
