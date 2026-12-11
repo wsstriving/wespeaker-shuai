@@ -2,6 +2,11 @@ name: Build Runtime
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - master
+    paths:
+      - 'runtime/**'
   pull_request:
     paths:
       - 'runtime/**'
@@ -18,9 +23,9 @@ jobs:
         os: [macos-latest, ubuntu-latest]
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
       - name: Cache FC Base
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: ${{ env.FC_BASE_DIR }}
           key: ${{ runner.os }}-fc-base
@@ -34,4 +39,4 @@ jobs:
           export PATH="/usr/lib/ccache:/usr/local/opt/ccache/libexec:$PATH"
           cd ${{ env.RUNTIME_DIR }}
           cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j$(nproc)
+          cmake --build build --parallel

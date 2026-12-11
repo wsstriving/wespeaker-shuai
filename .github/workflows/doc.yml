@@ -4,13 +4,16 @@ on:
   pull_request:
     paths:
       - 'docs/**'
-      - 'wespeaker/**.py'
+      - 'wespeaker/**/*.py'
   push:
     branches:
       - master
     paths:
       - 'docs/**'
-      - 'wespeaker/**.py'
+      - 'wespeaker/**/*.py'
+
+permissions:
+  contents: write
 
 jobs:
   docs:
@@ -19,13 +22,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        torch: ["1.13.1"]
-        python-version: ["3.8"]
+        python-version: ["3.10"]
     steps:
-      - uses: actions/checkout@v1
+      - uses: actions/checkout@v4
 
       - name: Setup Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v2
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -41,15 +43,15 @@ jobs:
       - name: copy the generated site
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
         run: |
-          mkdir public
+          mkdir -p public
           touch public/.nojekyll
           cp -r docs/_build/html/* public/
 
       # push to gh-pages branch
       - name: github pages deploy
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
-        uses: peaceiris/actions-gh-pages@v2.3.1
-        env:
-          PERSONAL_TOKEN: ${{ secrets.GITHUB_TOKEN  }}
-          PUBLISH_BRANCH: gh-pages
-          PUBLISH_DIR: public
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: public

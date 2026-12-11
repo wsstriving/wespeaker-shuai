@@ -1,3 +1,29 @@
 [build-system]
-requires = ["setuptools>=75.1.0,<=81", "wheel"]
+requires = ["setuptools>=61.0,<81", "wheel"]
 build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra -q"
+filterwarnings = [
+    "ignore::DeprecationWarning:torchaudio.*",
+]
+
+[tool.ruff]
+line-length = 80
+target-version = "py38"
+exclude = [
+    ".git",
+    ".venv",
+    "venv",
+    "build",
+    "dist",
+    "exp",
+    "data",
+    "pretrained_models",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E501", "B008"]
