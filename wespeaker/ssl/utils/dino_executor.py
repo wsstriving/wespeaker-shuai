@@ -13,15 +13,20 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+"""Single-epoch training loop for self-supervised DINO."""
 
 import tableprint as tp
-
 import torch
-import torchnet as tnt
+
 from wespeaker.ssl.utils.dino_utils import (
     cancel_gradients_last_layer,
     clip_gradients,
 )
+from wespeaker.utils.meters import AverageValueMeter
+
+
+def _unwrap_model(model: torch.nn.Module) -> torch.nn.Module:
+    return model.module if hasattr(model, 'module') else model
 
 
 def run_epoch(dataloader,
@@ -40,27 +45,23 @@ def run_epoch(dataloader,
               log_batch_interval=100,
               device=torch.device('cuda')):
     model.train()
+    raw_model = _unwrap_model(model)
+    loss_meter = AverageValueMeter()
 
-    # By default use average pooling
-    loss_meter = tnt.meter.AverageValueMeter()
-
+    amp_device = device.type if isinstance(device, torch.device) else str(
+        device).split(':', 1)[0]
+    last_step = -1
     for i, batch in enumerate(dataloader):
-
+        last_step = i
         cur_iter = (epoch - 1) * epoch_iter + i
-        # --------------- Update dynamic hyper-parameter ---------------
         for k, param_group in enumerate(optimizer.param_groups):
             param_group['lr'] = lr_schedule[cur_iter]
             if k == 0:
                 param_group['weight_decay'] = wd_schedule[cur_iter]
-        # --------------- Update dynamic hyper-parameter ---------------
 
-        # (B, chunk_num, T, F)
         local_feats = batch['local_chunks'].float().to(device)
-        # (B, chunk_num', T, F)
         global_feats = batch['global_chunks'].float().to(device)
 
-        # (B, chunk_num, T, F) --> (chunk_num, B, T, F)
-        # --> (chunk_num * B, T, F)
         local_T, local_F = local_feats.shape[-2:]
         local_feats = local_feats.transpose(0, 1).contiguous().view(
             -1, local_T, local_F)
@@ -68,31 +69,25 @@ def run_epoch(dataloader,
         global_feats = global_feats.transpose(0, 1).contiguous().view(
             -1, global_T, global_F)
 
-        with torch.cuda.amp.autocast(enabled=enable_amp):
+        with torch.amp.autocast(device_type=amp_device, enabled=enable_amp):
             loss = model(local_feats, global_feats, epoch - 1)
 
-        # loss, acc
         loss_meter.add(loss.item())
 
-        # update the model
         optimizer.zero_grad()
-        # scaler does nothing here if enable_amp=False
         scaler.scale(loss).backward()
 
-        # Unscales the gradients of optimizer's assigned params in-place
         scaler.unscale_(optimizer)
         clip_gradients(model, clip_grad)
-        cancel_gradients_last_layer(epoch - 1, model.module.s_model,
+        cancel_gradients_last_layer(epoch - 1, raw_model.s_model,
                                     freeze_last_layer)
 
         scaler.step(optimizer)
         scaler.update()
 
-        # EMA update for teacher
-        m = mt_schedule[cur_iter]  # momentum parameter
-        model.module.ema_update(m)
+        m = mt_schedule[cur_iter]
+        raw_model.ema_update(m)
 
-        # log
         if (i + 1) % log_batch_interval == 0:
             logger.info(
                 tp.row((epoch, i + 1, lr_schedule[cur_iter],
@@ -103,7 +98,10 @@ def run_epoch(dataloader,
         if (i + 1) == epoch_iter:
             break
 
-    logger.info(
-        tp.row((epoch, i + 1, lr_schedule[cur_iter], loss_meter.value()[0]),
-               width=10,
-               style='grid'))
+    if last_step >= 0 and (last_step + 1) % log_batch_interval != 0:
+        cur_iter = (epoch - 1) * epoch_iter + last_step
+        logger.info(
+            tp.row((epoch, last_step + 1, lr_schedule[cur_iter],
+                    loss_meter.value()[0]),
+                   width=10,
+                   style='grid'))

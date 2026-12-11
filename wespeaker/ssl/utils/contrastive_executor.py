@@ -13,11 +13,12 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+"""Single-epoch training loop for contrastive SSL (MoCo / SimCLR)."""
 
 import tableprint as tp
-
 import torch
-import torchnet as tnt
+
+from wespeaker.utils.meters import AverageValueMeter, ClassErrorMeter
 
 
 def run_epoch(dataloader,
@@ -33,36 +34,32 @@ def run_epoch(dataloader,
               log_batch_interval=100,
               device=torch.device('cuda')):
     model.train()
-    # By default use average pooling
-    loss_meter = tnt.meter.AverageValueMeter()
-    acc_meter = tnt.meter.ClassErrorMeter(accuracy=True)
+    loss_meter = AverageValueMeter()
+    acc_meter = ClassErrorMeter(accuracy=True)
 
+    amp_device = device.type if isinstance(device, torch.device) else str(
+        device).split(':', 1)[0]
+    last_step = -1
     for i, batch in enumerate(dataloader):
-
+        last_step = i
         cur_iter = (epoch - 1) * epoch_iter + i
         scheduler.step(cur_iter)
 
-        # queries: (B, T, F)
         queries = batch['queries'].squeeze(1).float().to(device)
-        # keys: (B, T, F)
         keys = batch['keys'].squeeze(1).float().to(device)
 
-        with torch.cuda.amp.autocast(enabled=enable_amp):
+        with torch.amp.autocast(device_type=amp_device, enabled=enable_amp):
             logits, labels = model(queries, keys)
             loss = criterion(logits, labels)
 
-        # loss, acc
         loss_meter.add(loss.item())
         acc_meter.add(logits.cpu().detach().numpy(), labels.cpu().numpy())
 
-        # updata the model
         optimizer.zero_grad()
-        # scaler does nothing here if enable_amp=False
         scaler.scale(loss).backward()
         scaler.step(optimizer)
         scaler.update()
 
-        # log
         if (i + 1) % log_batch_interval == 0:
             logger.info(
                 tp.row((epoch, i + 1, scheduler.get_lr()) +
@@ -73,8 +70,9 @@ def run_epoch(dataloader,
         if (i + 1) == epoch_iter:
             break
 
-    logger.info(
-        tp.row((epoch, i + 1, scheduler.get_lr()) +
-               (loss_meter.value()[0], acc_meter.value()[0]),
-               width=10,
-               style='grid'))
+    if last_step >= 0 and (last_step + 1) % log_batch_interval != 0:
+        logger.info(
+            tp.row((epoch, last_step + 1, scheduler.get_lr()) +
+                   (loss_meter.value()[0], acc_meter.value()[0]),
+                   width=10,
+                   style='grid'))

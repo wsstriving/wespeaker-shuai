@@ -61,8 +61,6 @@ pip install torch==2.7.1 torchaudio==2.7.1 --index-url https://download.pytorch.
 pip install torch==2.7.1 torchaudio==2.7.1 --index-url https://download.pytorch.org/whl/cu128 # cuda 12.X
 conda install -c conda-forge sox
 pip install -r requirements.txt
-# visdom (dep of torchnet) needs pkg_resources at build time, bypass pip build isolation to use the existing setuptools
-pip install --no-build-isolation torchnet==0.0.4
 pip install -e ".[dev]"  # editable install with pytest & flake8
 pre-commit install       # for clean and tidy code
 PYTHONPATH=. pytest -v   # run unit & compatibility tests

@@ -17,10 +17,10 @@
 
 import tableprint as tp
 import torch
-import torchnet as tnt
 
 from wespeaker.dataset.dataset_utils import apply_cmvn, spec_aug
 from wespeaker.models.speaker_model import extract_embedding_from_outputs
+from wespeaker.utils.meters import AverageValueMeter, ClassErrorMeter
 
 
 def _unwrap_model(model: torch.nn.Module) -> torch.nn.Module:
@@ -51,8 +51,8 @@ def run_epoch(dataloader, epoch_iter, model, criterion, optimizer, scheduler,
     """
     model.train()
     raw_model = _unwrap_model(model)
-    loss_meter = tnt.meter.AverageValueMeter()
-    acc_meter = tnt.meter.ClassErrorMeter(accuracy=True)
+    loss_meter = AverageValueMeter()
+    acc_meter = ClassErrorMeter(accuracy=True)
 
     amp_enabled = bool(configs.get('enable_amp', False))
     amp_device = device.type if isinstance(device, torch.device) else str(

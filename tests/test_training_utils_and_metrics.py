@@ -201,3 +201,22 @@ def test_utils_logger_and_helpers(tmp_path):
     validate_path(str(nested))
     assert nested.parent.is_dir()
     assert spk2id([("u1", "s2"), ("u2", "s1")]) == {"s1": 0, "s2": 1}
+
+
+def test_builtin_meters_match_torchnet_semantics():
+    from wespeaker.utils.meters import AverageValueMeter, ClassErrorMeter
+
+    avg = AverageValueMeter()
+    for v in (1.0, 2.0, 3.0):
+        avg.add(v)
+    mean, std = avg.value()
+    assert np.isclose(mean, 2.0)
+    assert np.isclose(std, 1.0)
+
+    acc = ClassErrorMeter(topk=(1, 2), accuracy=True)
+    logits = np.array([[0.1, 0.9, 0.0], [0.8, 0.2, 0.0], [0.2, 0.3, 0.5]])
+    targets = np.array([1, 1, 2])  # top1: 2/3 correct, top2: 3/3 correct
+    acc.add(logits, targets)
+    top1, top2 = acc.value()
+    assert np.isclose(top1, 200.0 / 3.0)
+    assert np.isclose(top2, 100.0)
