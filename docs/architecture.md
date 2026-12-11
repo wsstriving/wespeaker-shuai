@@ -125,9 +125,8 @@ All contributions must preserve these invariants:
    than calling `exit(1)` or `sys.exit(1)`.
 5. **Safe I/O**: Use `yaml.safe_load`, `subprocess.run([...], check=True)`
    (no `os.system`), and path-traversal-checked archive extraction.
-6. **Deprecation lifecycle**: Legacy APIs/modules (e.g. `load_model_local`,
-   `*_deprecated.py`) must emit `DeprecationWarning` for at least one release
-   cycle before removal.
+6. **Deprecation lifecycle**: Legacy APIs/aliases (e.g. `load_model_local`)
+   must emit `DeprecationWarning` for at least one release cycle before removal.
 
 ## 5. Running Tests & Linters
 
