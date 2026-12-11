@@ -12,28 +12,27 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
-
-os.environ["OMP_NUM_THREADS"] = "1"
-os.environ["OPENBLAS_NUM_THREADS"] = "1"
-os.environ["MKL_NUM_THREADS"] = "1"
-os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
-os.environ["NUMEXPR_NUM_THREADS"] = "1"
 import argparse
-from collections import OrderedDict
 import concurrent.futures as cf
-import kaldiio
 
 import numpy as np
 import scipy.linalg
-from sklearn.cluster._kmeans import k_means
+from sklearn.cluster import k_means
+
+from wespeaker.diar.utils import read_emb, set_single_thread_env
 from wespeaker.utils.utils import validate_path
 
 
-def cluster(embeddings, p=.01, num_spks=None, min_num_spks=1, max_num_spks=20):
+def cluster(embeddings,
+            p=.01,
+            num_spks=None,
+            min_num_spks=1,
+            max_num_spks=20,
+            random_state=0):
     # Define utility functions
     def cosine_similarity(M):
-        M = M / np.linalg.norm(M, axis=1, keepdims=True)
+        norms = np.linalg.norm(M, axis=1, keepdims=True)
+        M = M / np.maximum(norms, 1e-12)
         return 0.5 * (1.0 + np.dot(M, M.T))
 
     def prune(M, p):
@@ -57,15 +56,14 @@ def cluster(embeddings, p=.01, num_spks=None, min_num_spks=1, max_num_spks=20):
 
     def spectral(M, num_spks, min_num_spks, max_num_spks):
         eig_values, eig_vectors = scipy.linalg.eigh(M)
-        num_spks = num_spks if num_spks is not None \
-            else np.argmax(np.diff(eig_values[:max_num_spks + 1])) + 1
+        if num_spks is None:
+            num_spks = int(np.argmax(np.diff(eig_values[:max_num_spks + 1]))) + 1
         num_spks = max(num_spks, min_num_spks)
         return eig_vectors[:, :num_spks]
 
     def kmeans(data):
         k = data.shape[1]
-        # centroids, labels = scipy.cluster.vq.kmeans2(data, k, minit='++')
-        _, labels, _ = k_means(data, k, random_state=None, n_init=10)
+        _, labels, _ = k_means(data, k, random_state=random_state, n_init=10)
         return labels
 
     # Fallback for trivial cases
@@ -87,24 +85,6 @@ def cluster(embeddings, p=.01, num_spks=None, min_num_spks=1, max_num_spks=20):
     return labels
 
 
-def read_emb(scp):
-    emb_dict = OrderedDict()
-    for sub_seg_id, emb in kaldiio.load_scp_sequential(scp):
-        utt = sub_seg_id.split('-')[0]
-        if utt not in emb_dict:
-            emb_dict[utt] = {}
-            emb_dict[utt]['sub_seg'] = []
-            emb_dict[utt]['embs'] = []
-        emb_dict[utt]['sub_seg'].append(sub_seg_id)
-        emb_dict[utt]['embs'].append(emb)
-    subsegs_list = []
-    embeddings_list = []
-    for utt, utt_emb_dict in emb_dict.items():
-        subsegs_list.append(utt_emb_dict['sub_seg'])
-        embeddings_list.append(np.stack(utt_emb_dict['embs']))
-    return subsegs_list, embeddings_list
-
-
 def get_args():
     parser = argparse.ArgumentParser(description='')
     parser.add_argument('--scp', required=True, help='embedding scp')
@@ -114,16 +94,17 @@ def get_args():
 
 
 def main():
+    set_single_thread_env()
     args = get_args()
     subsegs_list, embeddings_list = read_emb(args.scp)
     validate_path(args.output)
-    with cf.ProcessPoolExecutor() as executor, open(args.output, 'w') as f:
+    with cf.ProcessPoolExecutor() as executor, open(
+        args.output, 'w', encoding='utf-8'
+    ) as f:
         for (subsegs, labels) in zip(subsegs_list,
                                      executor.map(cluster, embeddings_list)):
-            [
+            for (subseg, label) in zip(subsegs, labels):
                 print(subseg, label, file=f)
-                for (subseg, label) in zip(subsegs, labels)
-            ]
 
 
 if __name__ == '__main__':

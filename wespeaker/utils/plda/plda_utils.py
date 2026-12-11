@@ -13,7 +13,6 @@
 # limitations under the License.
 import math
 
-import kaldiio
 import numpy as np
 
 
@@ -23,6 +22,8 @@ def read_vec_scp_file(scp_file):
     :param scp_file: path to xvector.scp
     :return: dict {wav_name: embedding}
     """
+    import kaldiio
+
     samples_dict = {}
     for key, vec in kaldiio.load_scp_sequential(scp_file):
         samples_dict[key] = vec

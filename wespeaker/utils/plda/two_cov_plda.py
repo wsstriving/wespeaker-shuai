@@ -21,7 +21,6 @@ import numpy as np
 import scipy.linalg as spl
 from numpy.linalg import inv
 from tqdm import tqdm
-from wespeaker.utils.plda.kaldi_utils import read_plda
 
 from wespeaker.utils.plda.plda_utils import compute_normalizing_transform
 from wespeaker.utils.plda.plda_utils import get_data_for_plda
@@ -243,16 +242,21 @@ class TwoCovPLDA:
             tmp = self.transform_embedding(tmp)
             testspks[key] = tmp
 
-        with open(score_file, 'w') as write_score:
-            with open(trials, 'r') as read_trials:
+        with open(score_file, 'w', encoding='utf-8') as write_score:
+            with open(trials, 'r', encoding='utf-8') as read_trials:
                 for line in tqdm(read_trials):
                     tokens = line.strip().split()
+                    if not tokens:
+                        continue
                     score = self.log_likelihood_ratio(enrollspks[tokens[0]],
                                                       testspks[tokens[1]],
                                                       enrollcounts[tokens[0]])
-                    segs = line.strip().split()
-                    output_line = ('{} {} {:.5f} {}\n'.format(
-                        segs[0], segs[1], score, segs[2]))
+                    if len(tokens) >= 3:
+                        output_line = '{} {} {:.5f} {}\n'.format(
+                            tokens[0], tokens[1], score, tokens[2])
+                    else:
+                        output_line = '{} {} {:.5f}\n'.format(
+                            tokens[0], tokens[1], score)
                     write_score.write(output_line)
 
     def adapt(self, adapt_scp, ac_scale=0.5, wc_scale=0.5):
@@ -267,7 +271,8 @@ class TwoCovPLDA:
         plda_mean, plda_trans, plda_psi = self.mu, self.transform, self.psi
         W = inv(plda_trans.T.dot(plda_trans))
         W = (W + W.T) / 2
-        B = np.linalg.inv((plda_trans.T / plda_psi).dot(plda_trans))
+        safe_psi = np.maximum(plda_psi, 1e-12)
+        B = np.linalg.inv((plda_trans.T / safe_psi).dot(plda_trans))
         B = (B + B.T) / 2
         T = B + W
         # adp_data = np.vstack(self.xvect)
@@ -299,7 +304,11 @@ class TwoCovPLDA:
         B2 = np.dot(np.dot(T, B), T.T)
         plda_trans, plda_psi, X = T, np.diag(A2), B2
 
-        adapt_plda = TwoCovPLDA()
+        adapt_plda = TwoCovPLDA(
+            embed_dim=self.dim,
+            subtract_train_set_mean=self.subtract_train_set_mean,
+            normalize_length=self.normalize_length,
+        )
         adapt_plda.mu = mu
         adapt_plda.transform = plda_trans
         adapt_plda.psi = plda_psi
@@ -313,7 +322,7 @@ class TwoCovPLDA:
         with h5py.File(output_file_name, "w") as f:
             f.create_dataset("mu",
                              data=self.mu,
-                             maxshape=(None),
+                             maxshape=(None, ),
                              compression="gzip",
                              fletcher32=True)
             f.create_dataset("transform",
@@ -323,25 +332,25 @@ class TwoCovPLDA:
                              fletcher32=True)
             f.create_dataset("psi",
                              data=self.psi,
-                             maxshape=(None),
+                             maxshape=(None, ),
                              compression="gzip",
                              fletcher32=True)
             f.create_dataset("offset",
                              data=self.offset,
-                             maxshape=(None),
+                             maxshape=(None, ),
                              compression="gzip",
                              fletcher32=True)
             f.create_dataset("normalize_length",
-                             data=int(self.normalize_length),
-                             maxshape=(None))
+                             data=int(self.normalize_length))
             f.create_dataset("subtract_train_set_mean",
-                             data=int(self.subtract_train_set_mean),
-                             maxshape=(None))
+                             data=int(self.subtract_train_set_mean))
 
     @staticmethod
     def load_model(model_name, from_kaldi=False):
         plda = TwoCovPLDA()
         if from_kaldi:
+            from wespeaker.utils.plda.kaldi_utils import read_plda
+
             plda.mu, plda.transform, plda.psi = read_plda(model_name)
             plda.offset = np.zeros(plda.mu.shape[0])
             plda.offset = -1.0 * np.matmul(plda.transform, plda.mu)

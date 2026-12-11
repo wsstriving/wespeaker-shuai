@@ -19,16 +19,17 @@ Misc functions.
 Mostly copy-paste from the public repo dino:
 https://github.com/facebookresearch/dino/blob/main/utils.py
 """
-import math
 import copy
+import math
+import warnings
 
 import numpy as np
 import torch
-from torch import Tensor
 from torch import nn
 import torch.distributed as dist
 import torch.nn.functional as F
-import warnings
+
+from wespeaker.models.speaker_model import extract_embedding_from_outputs
 
 
 def _no_grad_trunc_normal_(tensor, mean, std, a, b):
@@ -166,21 +167,12 @@ class DINOLoss(nn.Module):
         teacher and student networks.
         """
         student_out = student_output / self.student_temp
-        student_tmp = student_out.detach()
         student_out = student_out.chunk(self.n_scrops)
 
         # teacher centering and sharpening
         temp = self.teacher_temp_schedule[epoch]
         teacher_out = F.softmax((teacher_output - self.center) / temp, dim=-1)
-        teacher_tmp = (teacher_output.detach() - self.center) / temp
         teacher_out = teacher_out.detach().chunk(self.n_tcrops)
-
-        student_tmp = F.softmax(student_tmp, dim=1) + 1e-7
-        teacher_tmp = F.softmax(teacher_tmp, dim=1) + 1e-7
-        self.student_entropy = torch.mean(
-            torch.sum(-student_tmp * torch.log(student_tmp), dim=1)).item()
-        self.teacher_entropy = torch.mean(
-            torch.sum(-teacher_tmp * torch.log(teacher_tmp), dim=1)).item()
 
         total_loss = 0
         n_loss_terms = 0
@@ -209,7 +201,8 @@ class DINOLoss(nn.Module):
         Update center used for teacher output.
         """
         batch_center = torch.sum(teacher_output, dim=0, keepdim=True)
-        dist.all_reduce(batch_center)
+        if is_dist_avail_and_initialized():
+            dist.all_reduce(batch_center)
         batch_center = batch_center / (len(teacher_output) * get_world_size())
         # ema update
         self.center = self.center * self.center_momentum + batch_center * (
@@ -282,17 +275,14 @@ class DINO(nn.Module):
             loss: a scalar value
         """
         # feed global and local features into student model
-        g_outputs = self.s_model(global_feats)
-        l_outputs = self.s_model(local_feats)
-        g_output = g_outputs[-1] if isinstance(g_outputs, tuple) else g_outputs
-        l_output = l_outputs[-1] if isinstance(l_outputs, tuple) else l_outputs
+        g_output = extract_embedding_from_outputs(self.s_model(global_feats))
+        l_output = extract_embedding_from_outputs(self.s_model(local_feats))
         s_output = torch.cat([g_output, l_output])
         s_output = self.s_model.projection_head(s_output)
         # feed global features into teacher model
         with torch.no_grad():
-            t_outputs = self.t_model(global_feats)
-            t_output = t_outputs[-1] if isinstance(t_outputs,
-                                                   tuple) else t_outputs
+            t_output = extract_embedding_from_outputs(
+                self.t_model(global_feats))
             t_output = self.t_model.projection_head(t_output)
 
         # compute CE loss

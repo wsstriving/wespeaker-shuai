@@ -13,26 +13,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
 import argparse
-import kaldiio
 from collections import OrderedDict
+import os
 
 import numpy as np
 from tqdm import tqdm
 
-import onnxruntime as ort
+from wespeaker.diar.utils import derive_scp_path, subsegment  # noqa: F401
 from wespeaker.utils.utils import validate_path
 
 
 def init_session(source, device):
+    import onnxruntime as ort
+
     # Initialize ONNX session
     if device == "cpu":
         providers = ["CPUExecutionProvider"]
     elif device == "cuda":
         providers = ["CUDAExecutionProvider"]
     else:
-        raise ValueError
+        raise ValueError(
+            f"Unsupported device '{device}'; expected 'cpu' or 'cuda'."
+        )
 
     opts = ort.SessionOptions()
     opts.inter_op_num_threads = 1
@@ -45,42 +48,12 @@ def init_session(source, device):
 
 
 def read_fbank(scp_file):
-    fbank_dict = OrderedDict()
+    import kaldiio
 
+    fbank_dict = OrderedDict()
     for utt, fbank in kaldiio.load_scp_sequential(scp_file):
         fbank_dict[utt] = fbank
     return fbank_dict
-
-
-def subsegment(fbank, seg_id, window_fs, period_fs, frame_shift):
-    subsegs = []
-    subseg_fbanks = []
-
-    seg_begin, seg_end = seg_id.split('-')[-2:]
-    seg_length = (int(seg_end) - int(seg_begin)) // frame_shift
-
-    # We found that the num_frames + 2 equals to seg_length, which is caused
-    # by the implementation of torchaudio.compliance.kaldi.fbank.
-    # Thus, here seg_length is used to get the subsegs.
-    num_frames, feat_dim = fbank.shape
-    if seg_length <= window_fs:
-        subseg = seg_id + "-{:08d}-{:08d}".format(0, seg_length)
-        subseg_fbank = np.resize(fbank, (window_fs, feat_dim))
-
-        subsegs.append(subseg)
-        subseg_fbanks.append(subseg_fbank)
-    else:
-        max_subseg_begin = seg_length - window_fs + period_fs
-        for subseg_begin in range(0, max_subseg_begin, period_fs):
-            subseg_end = min(subseg_begin + window_fs, seg_length)
-            subseg = seg_id + "-{:08d}-{:08d}".format(subseg_begin, subseg_end)
-            subseg_fbank = np.resize(fbank[subseg_begin:subseg_end],
-                                     (window_fs, feat_dim))
-
-            subsegs.append(subseg)
-            subseg_fbanks.append(subseg_fbank)
-
-    return subsegs, subseg_fbanks
 
 
 def extract_embeddings(fbanks, batch_size, session, subseg_cmn):
@@ -93,8 +66,11 @@ def extract_embeddings(fbanks, batch_size, session, subseg_cmn):
     for i in tqdm(range(0, fbanks_array.shape[0], batch_size)):
         batch_feats = fbanks_array[i:i + batch_size]
         batch_embs = session.run(input_feed={'feats': batch_feats},
-                                 output_names=['embs'])[0].squeeze()
-
+                                 output_names=['embs'])[0]
+        if batch_embs.ndim == 3 and batch_embs.shape[1] == 1:
+            batch_embs = batch_embs.squeeze(1)
+        elif batch_embs.ndim == 1:
+            batch_embs = batch_embs[np.newaxis, :]
         embeddings.append(batch_embs)
     embeddings = np.vstack(embeddings)
 
@@ -137,6 +113,8 @@ def get_args():
 
 
 def main():
+    import kaldiio
+
     args = get_args()
 
     # transform duration to frame number
@@ -158,7 +136,7 @@ def main():
 
     validate_path(args.ark_path)
     emb_ark = os.path.abspath(args.ark_path)
-    emb_scp = emb_ark[:-3] + "scp"
+    emb_scp = derive_scp_path(emb_ark)
 
     with kaldiio.WriteHelper('ark,scp:' + emb_ark + "," + emb_scp) as writer:
         for i, subseg_id in enumerate(subsegs):

@@ -16,17 +16,24 @@ import argparse
 
 from wespeaker.utils.embedding_processing import EmbeddingProcessingChain
 
-if __name__ == '__main__':
-    """
-    xxx
-    """
-    parser = argparse.ArgumentParser()
+
+def main(argv=None):
+    """Create and serialize an embedding processing chain."""
+    parser = argparse.ArgumentParser(
+        description='Prepare and save an embedding processing chain.'
+    )
     parser.add_argument('--chain',
                         type=str,
                         default='whitening | length-norm ',
-                        help='')
-    parser.add_argument('--path', type=str)
-    args = parser.parse_args()
+                        help='Pipeline string specifying processing links.')
+    parser.add_argument('--path',
+                        type=str,
+                        help='Output path to save the serialized chain.')
+    args = parser.parse_args(argv)
 
-    processingChain = EmbeddingProcessingChain(chain=args.chain)
-    processingChain.save(args.path)
+    processing_chain = EmbeddingProcessingChain(chain=args.chain)
+    processing_chain.save(args.path)
+
+
+if __name__ == '__main__':
+    main()

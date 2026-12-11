@@ -17,8 +17,51 @@
 import struct
 
 import numpy as np
-from kaldi_io import open_or_fd, BadSampleSize, UnknownMatrixHeader
-from kaldi_io.kaldi_io import _read_compressed_mat, _read_mat_ascii
+
+
+class BadSampleSize(Exception):
+    pass
+
+
+class UnknownMatrixHeader(Exception):
+    pass
+
+
+def _open_or_fd(file_or_fd):
+    if hasattr(file_or_fd, 'read'):
+        return file_or_fd
+    try:
+        from kaldi_io import open_or_fd
+        return open_or_fd(file_or_fd)
+    except ModuleNotFoundError:
+        return open(file_or_fd, 'rb')
+
+
+def _read_mat_ascii_fallback(fd):
+    rows = []
+    while True:
+        line = fd.readline()
+        if not line:
+            raise EOFError("Unexpected EOF while reading ASCII Kaldi matrix.")
+        stripped = line.strip()
+        if not stripped:
+            continue
+        ends = stripped.endswith(b']')
+        if ends:
+            stripped = stripped[:-1].strip()
+        if stripped:
+            rows.append([float(x) for x in stripped.split()])
+        if ends:
+            break
+    return np.asarray(rows, dtype=np.float64)
+
+
+def _read_mat_ascii_compat(fd):
+    try:
+        from kaldi_io.kaldi_io import _read_mat_ascii
+        return _read_mat_ascii(fd)
+    except ModuleNotFoundError:
+        return _read_mat_ascii_fallback(fd)
 
 
 def read_plda(file_or_fd):
@@ -32,7 +75,7 @@ def read_plda(file_or_fd):
              covariance matrix
         psi - diagonal of the across-class covariance in the transformed space
     """
-    fd = open_or_fd(file_or_fd)
+    fd = _open_or_fd(file_or_fd)
     try:
         binary = fd.read(2)
         if binary == b'\x00B':
@@ -42,12 +85,14 @@ def read_plda(file_or_fd):
             plda_psi = _read_vec_binary(fd)
         else:
             assert (binary + fd.read(5) == b'<Plda> ')
-            plda_mean = np.array(fd.readline().strip(' \n[]').split(),
-                                 dtype=float)
+            plda_mean = np.array(
+                fd.readline().strip(b' \r\n[]').split(), dtype=float
+            )
             assert (fd.read(2) == b' [')
-            plda_trans = _read_mat_ascii(fd)
-            plda_psi = np.array(fd.readline().strip(' \n[]').split(),
-                                dtype=float)
+            plda_trans = _read_mat_ascii_compat(fd)
+            plda_psi = np.array(
+                fd.readline().strip(b' \r\n[]').split(), dtype=float
+            )
         assert (fd.read(8) == b'</Plda> ')
     finally:
         if fd is not file_or_fd:
@@ -84,6 +129,7 @@ def _read_mat_binary(fd):
     header = fd.read(3).decode()
     # 'CM', 'CM2', 'CM3' are possible values,
     if header.startswith('CM'):
+        from kaldi_io.kaldi_io import _read_compressed_mat
         return _read_compressed_mat(fd, header)
     elif header.startswith('SM'):
         return _read_sparse_mat(fd, header)

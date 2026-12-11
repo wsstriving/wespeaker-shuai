@@ -16,6 +16,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from wespeaker.models.speaker_model import extract_embedding_from_outputs
+
 
 class SimCLR(nn.Module):
     """
@@ -94,7 +96,7 @@ class SimCLR(nn.Module):
         """
 
         combine_input = torch.cat((input_q, input_k), dim=0)
-        features = self.encoder(combine_input)
+        features = extract_embedding_from_outputs(self.encoder(combine_input))
         features = self.encoder.mlp(features)
 
         logits, labels = self.prepare_for_info_nce_loss(features)

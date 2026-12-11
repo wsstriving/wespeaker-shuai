@@ -13,13 +13,15 @@
 # limitations under the License.
 
 import argparse
+
 from wespeaker.utils.embedding_processing import EmbeddingProcessingChain
 
-if __name__ == '__main__':
-    """
-    xxx
-    """
-    parser = argparse.ArgumentParser()
+
+def main(argv=None):
+    """Replace a link in a saved embedding processing chain."""
+    parser = argparse.ArgumentParser(
+        description='Update a link in a saved embedding processing chain.'
+    )
     parser.add_argument('--in_path',
                         type=str,
                         default='',
@@ -30,16 +32,20 @@ if __name__ == '__main__':
                         help='Path where to save updated processing chain.')
     parser.add_argument('--link_no_to_remove',
                         type=int,
-                        default='',
-                        help='Input scp file.')
+                        default=None,
+                        help='Zero-based index of the link to replace.')
     parser.add_argument(
         '--new_link',
         type=str,
         default='',
         help='new link, e.g., "mean-subtract --scp new_scp_for_mean.scp".')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    processingChain = EmbeddingProcessingChain()
-    processingChain.load(args.in_path)
-    processingChain.update_link(args.link_no_to_remove, args.new_link)
-    processingChain.save(args.out_path)
+    processing_chain = EmbeddingProcessingChain()
+    processing_chain.load(args.in_path)
+    processing_chain.update_link(args.link_no_to_remove, args.new_link)
+    processing_chain.save(args.out_path)
+
+
+if __name__ == '__main__':
+    main()

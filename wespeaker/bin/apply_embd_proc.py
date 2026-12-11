@@ -13,15 +13,31 @@
 # limitations under the License.
 
 import argparse
+
 import kaldiio
 import numpy as np
+
 from wespeaker.utils.embedding_processing import EmbeddingProcessingChain
 
-if __name__ == '__main__':
-    """
-    xxx
-    """
-    parser = argparse.ArgumentParser()
+
+def _parse_output_spec(output_file: str) -> str:
+    """Build a kaldiio write specifier from a ``.ark,scp`` / ``.ark`` path."""
+    for suffix in ('ark,scp', 'scp,ark'):
+        if output_file.endswith(suffix):
+            prefix = output_file[:-len(suffix)]
+            return f'ark,scp:{prefix}ark,{prefix}scp'
+    if output_file.endswith('ark'):
+        return f'ark:{output_file}'
+    raise ValueError(
+        "Invalid file extension of output file {}".format(output_file)
+    )
+
+
+def main(argv=None):
+    """Apply a saved embedding processing chain to Kaldi scp embeddings."""
+    parser = argparse.ArgumentParser(
+        description='Apply an embedding processing chain to embeddings.'
+    )
     parser.add_argument('--path',
                         type=str,
                         default='',
@@ -34,10 +50,10 @@ if __name__ == '__main__':
                         type=str,
                         default='',
                         help='Output scp/ark file.')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    processingChain = EmbeddingProcessingChain()
-    processingChain.load(args.path)
+    processing_chain = EmbeddingProcessingChain()
+    processing_chain.load(args.path)
 
     embd = []
     utt = []
@@ -50,28 +66,16 @@ if __name__ == '__main__':
     print("Read {} embeddings of dimension {}.".format(embd.shape[0],
                                                        embd.shape[1]))
 
-    embd = processingChain(embd)
+    embd = processing_chain(embd)
 
-    # Store both ark and scp if extention '.ark,scp' or '.scp,ark'. Or, only
-    # ark if extension is '.ark'
-    output_file = args.output
-    if output_file.endswith('ark,scp') or output_file.endswith('scp,ark'):
-        output_file = output_file.rstrip('ark,scp')
-        output_file = output_file.rstrip('scp,ark')
-        with kaldiio.WriteHelper('ark,scp:' + output_file + "ark," +
-                                 output_file + 'scp') as writer:
-            for i, u in enumerate(utt):
-                e = embd[i]
-                writer(u, e)
-
-    elif output_file.endswith('ark'):
-        with kaldiio.WriteHelper('ark:' + output_file) as writer:
-            for i, u in enumerate(utt):
-                e = embd[i]
-                writer(u, e)
-    else:
-        raise Exception(
-            "Invalid file extension of output file {}".format(output_file))
+    write_spec = _parse_output_spec(args.output)
+    with kaldiio.WriteHelper(write_spec) as writer:
+        for i, u in enumerate(utt):
+            writer(u, embd[i])
 
     print("Wrote {} embeddings of dimension {}.".format(
         embd.shape[0], embd.shape[1]))
+
+
+if __name__ == '__main__':
+    main()

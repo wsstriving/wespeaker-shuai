@@ -45,20 +45,26 @@ def train(config='conf/config.yaml', **kwargs):
     configs = parse_config_or_kwargs(config, **kwargs)
     checkpoint = configs.get('checkpoint', None)
     # dist configs
-    rank = int(os.environ['RANK'])
-    world_size = int(os.environ['WORLD_SIZE'])
+    rank = int(os.environ.get('RANK', 0))
+    world_size = int(os.environ.get('WORLD_SIZE', 1))
     gpu = int(configs['gpus'][rank])
     torch.cuda.set_device(gpu)
     dist.init_process_group(backend='nccl')
 
     model_dir = os.path.join(configs['exp_dir'], "models")
+    dir_error = False
     if rank == 0:
         try:
             os.makedirs(model_dir)
-        except IOError:
+        except FileExistsError:
             print(model_dir + " already exists !!!")
             if checkpoint is None:
-                exit(1)
+                dir_error = True
+    err_flag = torch.tensor([1 if dir_error else 0], device=gpu)
+    dist.broadcast(err_flag, src=0)
+    if err_flag.item() != 0:
+        dist.destroy_process_group()
+        raise SystemExit(1)
     dist.barrier(device_ids=[gpu])  # let the rank 0 mkdir first
 
     logger = get_logger(configs['exp_dir'], 'train.log')
@@ -120,11 +126,11 @@ def train(config='conf/config.yaml', **kwargs):
         logger.info('Train model from scratch ...')
 
     if rank == 0:
-        # !!!IMPORTANT!!!
-        # Try to export the model by script, if fails, we should refine
-        # the code to satisfy the script export requirements
-        script_model = torch.jit.script(model)
-        script_model.save(os.path.join(model_dir, 'init.zip'))
+        try:
+            script_model = torch.jit.script(model)
+            script_model.save(os.path.join(model_dir, 'init.zip'))
+        except Exception as e:
+            logger.warning(f"Failed to save jit script: {e}")
 
     if configs['contrastive_type'] == "simclr":
         configs['simclr_args']['embed_dim'] = configs['model_args'][
@@ -193,7 +199,7 @@ def train(config='conf/config.yaml', **kwargs):
             logger.info(line)
     dist.barrier(device_ids=[gpu])  # synchronize here
 
-    scaler = torch.cuda.amp.GradScaler(enabled=configs['enable_amp'])
+    scaler = torch.amp.GradScaler('cuda', enabled=configs['enable_amp'])
     for epoch in range(start_epoch, configs['num_epochs'] + 1):
         train_dataset.set_epoch(epoch)
 
@@ -218,9 +224,13 @@ def train(config='conf/config.yaml', **kwargs):
                                         'model_{}.pt'.format(epoch)))
 
     if rank == 0:
-        os.symlink('model_{}.pt'.format(configs['num_epochs']),
-                   os.path.join(model_dir, 'final_model.pt'))
+        final_link = os.path.join(model_dir, 'final_model.pt')
+        if os.path.lexists(final_link):
+            os.remove(final_link)
+        os.symlink('model_{}.pt'.format(configs['num_epochs']), final_link)
         logger.info(tp.bottom(len(header), width=10, style='grid'))
+    if dist.is_initialized():
+        dist.destroy_process_group()
 
 
 if __name__ == '__main__':

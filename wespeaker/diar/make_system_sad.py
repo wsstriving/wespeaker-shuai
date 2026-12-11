@@ -12,21 +12,22 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
-
-os.environ["OMP_NUM_THREADS"] = "1"
-os.environ["OPENBLAS_NUM_THREADS"] = "1"
-os.environ["MKL_NUM_THREADS"] = "1"
-os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
-os.environ["NUMEXPR_NUM_THREADS"] = "1"
-
-import functools
-import concurrent.futures
 import argparse
+import concurrent.futures
+import functools
 
-import torch
-import silero_vad
+from wespeaker.diar.utils import set_single_thread_env
 from wespeaker.utils.file_utils import read_scp
+
+_WORKER_VAD_MODEL = None
+
+
+def _get_vad_model():
+    global _WORKER_VAD_MODEL
+    if _WORKER_VAD_MODEL is None:
+        import silero_vad
+        _WORKER_VAD_MODEL = silero_vad.load_silero_vad()
+    return _WORKER_VAD_MODEL
 
 
 def get_args():
@@ -45,7 +46,9 @@ def vad(utt_wav_pair,
         min_duration,
         sampling_rate=16000,
         threshold=0.18):
-    model = silero_vad.load_silero_vad()
+    import silero_vad
+
+    model = _get_vad_model()
 
     utt, wav = utt_wav_pair
 
@@ -65,6 +68,10 @@ def vad(utt_wav_pair,
 
 
 def main():
+    set_single_thread_env()
+    import torch
+    torch.set_num_threads(1)
+
     args = get_args()
 
     run_vad = functools.partial(vad, min_duration=args.min_duration)
@@ -75,6 +82,4 @@ def main():
 
 
 if __name__ == '__main__':
-    torch.set_num_threads(1)
-
     main()

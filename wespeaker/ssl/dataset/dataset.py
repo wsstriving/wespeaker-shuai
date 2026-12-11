@@ -15,6 +15,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import copy
+
 import torch
 
 from wespeaker.utils.file_utils import read_lists
@@ -114,8 +116,8 @@ def SSLDataset(data_type,
 
     if data_type == 'feat':
         if not whole_utt:
-            # random chunk
-            chunk_info_args = configs['chunk_info_args']
+            # random chunk (copy so caller's config dict is never mutated)
+            chunk_info_args = copy.deepcopy(configs['chunk_info_args'])
             chunk_info_args['data_type'] = 'feat'
             dataset = Processor(dataset, ssl_processor.random_chunk_for_dino,
                                 **chunk_info_args)
@@ -129,10 +131,10 @@ def SSLDataset(data_type,
             spk_num = len(spk2id_dict) if spk2id_dict is not None else 0
             dataset = Processor(dataset, processor.speed_perturb, spk_num)
         if not whole_utt:
-            # random chunk
+            # random chunk (copy so caller's config dict is never mutated)
             frame_shift = configs['fbank_args'].get('frame_shift', 10)
             frame_length = configs['fbank_args'].get('frame_length', 25)
-            chunk_info_args = configs['chunk_info_args']
+            chunk_info_args = copy.deepcopy(configs['chunk_info_args'])
             for key in chunk_info_args:
                 if 'chunk_len' in key:
                     chunk_info_args[key] = (

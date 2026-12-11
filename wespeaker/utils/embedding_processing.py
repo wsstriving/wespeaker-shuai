@@ -12,11 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import re
-import kaldiio
+"""Composable post-processing pipeline for speaker embeddings (LDA, whitening, etc.)."""
+
 import pickle
-import scipy.linalg as spl
+import re
+
 import numpy as np
+import scipy.linalg as spl
+
 from wespeaker.utils.plda.plda_utils import get_data_for_plda
 
 
@@ -78,7 +81,7 @@ class Lda:
         # important in the calculation of the mean and scatter matrices. If
         # False, speakers are weighted by their number of utterances.
         if current_chain is None:
-            current_chain = []
+            current_chain = lambda x: x
         _, embeddings_dict = get_data_for_plda(scp_file, utt2spk_file)
         speakers = embeddings_dict.keys()
         speaker_counts = []
@@ -89,9 +92,6 @@ class Lda:
         for s in speakers:
             embd_s = current_chain(np.vstack(embeddings_dict[s]))
             count_s = embd_s.shape[0]
-            # With bias=False we need at least 2 speakers, with bias=True we
-            # need at least 1. But this would result in covariance matrix = 0
-            # for all its elements. (This is not necessarily wrong).
             if count_s > 1:
                 mean_s = np.mean(embd_s, axis=0)
                 cov_s = np.cov(embd_s, rowvar=False, bias=True)
@@ -99,7 +99,6 @@ class Lda:
                 speaker_counts.append(count_s)
                 speaker_means.append(mean_s)
                 speaker_covs.append(cov_s)
-
             else:
                 n_skipped += 1
 
@@ -115,8 +114,7 @@ class Lda:
             between_class_covariance = np.cov(speaker_means,
                                               rowvar=False,
                                               bias=True)
-            within_class_covariance = np.sum(speaker_covs,
-                                             axis=0) / len(speakers)
+            within_class_covariance = np.sum(speaker_covs, axis=0) / n_used
         else:
             mean = np.sum(speaker_counts[:, np.newaxis] * speaker_means,
                           axis=0) / np.sum(speaker_counts)
@@ -132,7 +130,7 @@ class Lda:
 
     def __init__(self, args, current_chain=None):
         if current_chain is None:
-            current_chain = []
+            current_chain = lambda x: x
 
         print(" LDA")
         scp_file = args['scp']
@@ -185,30 +183,54 @@ class Length_norm:
 
     def __call__(self, embd):
         embd_proc = embd.copy()
-        embd_proc /= np.sqrt((embd_proc**2).sum(
-            axis=1)[:, np.newaxis])  # This would make the lengths equal to one
-        """
-        Todo: For Kaldi compatibility we may want to add this as option as
-        well as Kaldi style normalization.
-        embd_proc   *= np.sqrt(embd_normed.shape[1])
-        """
-        return (embd_proc)
+        norms = np.sqrt((embd_proc**2).sum(axis=1)[:, np.newaxis])
+        embd_proc /= np.maximum(norms, 1e-12)
+        return embd_proc
 
 
 class Whitening:
+    """ZCA whitening transform fitted on a calibration embedding ``.scp``.
 
-    def __init__(self, args, current_chain):
-        pass
+    When initialized without an ``'scp'`` argument (e.g. default CLI chain),
+    behaves as an identity transform so pipelines remain callable.
+    """
+
+    def __init__(self, args=None, current_chain=None):
+        args = args or {}
+        if current_chain is None:
+            current_chain = lambda x: x
+        self.eps = float(args.get('eps', 1e-6))
+        if 'scp' in args:
+            import kaldiio
+
+            embs = [vec for _, vec in kaldiio.load_scp_sequential(args['scp'])]
+            data = current_chain(np.vstack(embs))
+            self.mean = np.mean(data, axis=0)
+            cov = np.cov(data - self.mean, rowvar=False, bias=True)
+            eigvals, eigvecs = spl.eigh(cov)
+            eigvals = np.maximum(eigvals, np.max(eigvals) * self.eps)
+            self.transform = eigvecs @ np.diag(
+                1.0 / np.sqrt(eigvals)) @ eigvecs.T
+        else:
+            self.mean = None
+            self.transform = None
+
+    def __call__(self, embd):
+        if self.transform is None:
+            return embd
+        return (embd - self.mean).dot(self.transform)
 
 
 class MeanSubtraction():
 
     def __init__(self, args, current_chain=None):
         if current_chain is None:
-            current_chain = []
+            current_chain = lambda x: x
+
+        import kaldiio
 
         e = []
-        for key, vec in kaldiio.load_scp_sequential(args['scp']):
+        for _, vec in kaldiio.load_scp_sequential(args['scp']):
             e.append(vec)
         self.mean = np.mean(current_chain(np.vstack(e)), axis=0)
 
@@ -217,9 +239,13 @@ class MeanSubtraction():
 
 
 class EmbeddingProcessingChain:
+    """Sequential chain of embedding transforms configured via a pipe-delimited string.
 
-    # This is used to map the processing steps, coming from the input
-    # argument as strings, into the corresponding clases.
+    Example:
+        ``"mean-subtract --scp train.scp | length-norm | lda --scp train.scp --utt2spk utt2spk --dim 128"``
+    """
+
+    # Map pipeline stage names to transform classes.
     string2class = {
         'lda': Lda,
         'length-norm': Length_norm,

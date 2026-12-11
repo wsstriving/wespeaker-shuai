@@ -15,6 +15,8 @@
 import argparse
 from collections import OrderedDict
 
+from wespeaker.diar.utils import parse_subseg_id
+
 
 def get_args():
     parser = argparse.ArgumentParser(description='')
@@ -32,15 +34,19 @@ def get_args():
 
 def read_labels(labels_file, frame_shift=10):
     utt_to_subseg_labels = OrderedDict()
-    for line in open(labels_file, 'r'):
-        subseg, label = line.strip().split()
-        utt, begin_ms, end_ms, begin_frames, end_frames = subseg.split('-')
-        begin = (int(begin_ms) + int(begin_frames) * frame_shift) / 1000.0
-        end = (int(begin_ms) + int(end_frames) * frame_shift) / 1000.0
-        if utt not in utt_to_subseg_labels:
-            utt_to_subseg_labels[utt] = [(begin, end, label)]
-        else:
-            utt_to_subseg_labels[utt].append((begin, end, label))
+    with open(labels_file, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            subseg, label = line.split()
+            utt, begin_ms, _, begin_frames, end_frames = parse_subseg_id(subseg)
+            begin = (begin_ms + begin_frames * frame_shift) / 1000.0
+            end = (begin_ms + end_frames * frame_shift) / 1000.0
+            if utt not in utt_to_subseg_labels:
+                utt_to_subseg_labels[utt] = [(begin, end, label)]
+            else:
+                utt_to_subseg_labels[utt].append((begin, end, label))
     return utt_to_subseg_labels
 
 
@@ -52,10 +58,9 @@ def merge_segments(utt_to_subseg_labels):
             continue
 
         (begin, end, label) = subseg_to_labels[0]
-        e = end  # when there is only one subseg, we assign end to e
         for (b, e, la) in subseg_to_labels[1:]:
             if b <= end and la == label:
-                end = e
+                end = max(end, e)
             elif b > end:
                 merged_segment_to_labels.append((utt, begin, end, label))
                 begin, end, label = b, e, la
@@ -64,8 +69,10 @@ def merge_segments(utt_to_subseg_labels):
                 merged_segment_to_labels.append((utt, begin, pivot, label))
                 begin, end, label = pivot, e, la
             else:
-                raise ValueError
-        merged_segment_to_labels.append((utt, begin, e, label))
+                raise ValueError(
+                    f"Unexpected segment ordering: ({begin}, {end}) vs ({b}, {e})"
+                )
+        merged_segment_to_labels.append((utt, begin, end, label))
 
     return merged_segment_to_labels
 

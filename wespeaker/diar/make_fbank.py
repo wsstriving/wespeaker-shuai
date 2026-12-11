@@ -13,50 +13,60 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
 import argparse
-import kaldiio
 from collections import OrderedDict
-
-from tqdm import tqdm
+import os
 
 import torch
 import torchaudio
 import torchaudio.compliance.kaldi as kaldi
+from tqdm import tqdm
 
+from wespeaker.diar.utils import derive_scp_path
+from wespeaker.utils.file_utils import read_scp as _read_scp_pairs
 from wespeaker.utils.utils import validate_path
 
 
 def read_scp(scp_file):
     utt_to_wav = OrderedDict()
-    for line in open(scp_file, 'r'):
-        utt, wav = line.strip().split()
+    for utt, wav in _read_scp_pairs(scp_file):
         utt_to_wav[utt] = wav
-
     return utt_to_wav
 
 
 def read_segments(segments_file):
     utt_to_segments = OrderedDict()
-    for line in open(segments_file, 'r'):
-        seg, utt, begin, end = line.strip().split()
-        begin, end = float(begin), float(end)
-        if utt not in utt_to_segments:
-            utt_to_segments[utt] = [(seg, begin, end)]
-        else:
-            utt_to_segments[utt].append((seg, begin, end))
+    with open(segments_file, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            seg, utt, begin, end = line.split()
+            begin, end = float(begin), float(end)
+            if utt not in utt_to_segments:
+                utt_to_segments[utt] = [(seg, begin, end)]
+            else:
+                utt_to_segments[utt].append((seg, begin, end))
 
     return utt_to_segments
 
 
-def get_speech_segments(utt_to_wav, utt_to_segments):
+def get_speech_segments(utt_to_wav, utt_to_segments, sample_frequency=16000):
     speech_segments_id = []
     speech_segments = []
 
     for utt, wav_path in utt_to_wav.items():
+        if utt not in utt_to_segments:
+            continue
         segments = utt_to_segments[utt]
         signal, sr = torchaudio.load(wav_path)
-        signal = signal.squeeze()
+        if signal.dim() > 1 and signal.size(0) > 1:
+            signal = signal.mean(dim=0, keepdim=True)
+        if sr != sample_frequency:
+            signal = torchaudio.transforms.Resample(
+                orig_freq=sr, new_freq=sample_frequency)(signal)
+            sr = sample_frequency
+        signal = signal.squeeze(0)
 
         for seg, begin, end in segments:
             speech_segments_id.append(seg)
@@ -105,6 +115,8 @@ def get_args():
 
 
 def main():
+    import kaldiio
+
     args = get_args()
 
     utt_to_wav = read_scp(args.scp)
@@ -114,7 +126,7 @@ def main():
 
     validate_path(args.ark_path)
     feat_ark = os.path.abspath(args.ark_path)
-    feat_scp = feat_ark[:-3] + "scp"
+    feat_scp = derive_scp_path(feat_ark)
 
     with kaldiio.WriteHelper('ark,scp:' + feat_ark + "," + feat_scp) as writer:
         for i, speech_seg in enumerate(tqdm(speech_segments)):

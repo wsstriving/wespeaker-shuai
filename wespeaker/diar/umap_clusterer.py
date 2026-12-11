@@ -12,26 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-
-import os
-os.environ["OMP_NUM_THREADS"] = "1"
-os.environ["OPENBLAS_NUM_THREADS"] = "1"
-os.environ["MKL_NUM_THREADS"] = "1"
-os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
-os.environ["NUMEXPR_NUM_THREADS"] = "1"
-os.environ["NUMBA_NUM_THREADS"] = "1"
-
 import argparse
+from collections import defaultdict
 import concurrent.futures
-from collections import OrderedDict, defaultdict
 import functools
 import heapq
+import os
 
 import numpy as np
 
-import kaldiio
-import umap
-import hdbscan
+from wespeaker.diar.utils import read_emb, set_single_thread_env
 
 
 class PAHC:
@@ -50,7 +40,7 @@ class PAHC:
     def initialize(self, labels, embeddings):
         self.labels = labels
         self.embeddings = embeddings
-        self.active_clusters = set([])
+        self.active_clusters = set()
         self.label_map = {}
         self.cost_map = {}
         self.heap = []
@@ -77,6 +67,7 @@ class PAHC:
         if len(major_clusters) > 0:
             for i in minor_clusters:
                 max_cost = -np.inf
+                closest_cluster = None
                 for j in major_clusters:
                     pair = (i, j) if i < j else (j, i)
                     i_indexes, j_indexes = self.label_map[i], self.label_map[j]
@@ -85,7 +76,7 @@ class PAHC:
                     if normalized_cost > max_cost:
                         max_cost = normalized_cost
                         closest_cluster = j
-                if max_cost >= self.absorb_cutoff:
+                if closest_cluster is not None and max_cost >= self.absorb_cutoff:
                     self.label_map[closest_cluster].extend(self.label_map[i])
                     self.eliminate(i)
 
@@ -95,12 +86,12 @@ class PAHC:
         for label, indexes in self.label_map.items():
             for index in indexes:
                 labels[index] = label
-        i = 0
+        next_id = 0
         label_to_label = {}
         for label in labels:
             if label not in label_to_label:
-                label_to_label[label] = i
-                i += 1
+                label_to_label[label] = next_id
+                next_id += 1
         for i in range(len(labels)):
             labels[i] = label_to_label[labels[i]]
         return labels
@@ -146,10 +137,10 @@ class PAHC:
                     heapq.heappush(self.heap, (-normalized_cost, (i, j)))
 
     def compute_cost(self, i_indexes, j_indexes):
-        i_embedding = sum([
-            self.l2norm(self.embeddings[i_index]) for i_index in i_indexes])
-        j_embedding = sum([
-            self.l2norm(self.embeddings[j_index]) for j_index in j_indexes])
+        i_embedding = sum(
+            self.l2norm(self.embeddings[i_index]) for i_index in i_indexes)
+        j_embedding = sum(
+            self.l2norm(self.embeddings[j_index]) for j_index in j_indexes)
         return np.dot(i_embedding, j_embedding)
 
     def merge(self, i, j):
@@ -176,7 +167,8 @@ class PAHC:
         self.next_index += 1
 
     def l2norm(self, x, axis=0, keepdims=True):
-        return x / np.linalg.norm(x, axis=axis, keepdims=keepdims)
+        norm = np.linalg.norm(x, axis=axis, keepdims=keepdims)
+        return x / np.maximum(norm, 1e-12)
 
 
 def get_args():
@@ -203,28 +195,13 @@ def get_args():
     return args
 
 
-def read_emb(scp):
-    emb_dict = OrderedDict()
-    for sub_seg_id, emb in kaldiio.load_scp_sequential(scp):
-        utt = sub_seg_id.split('-')[0]
-        if utt not in emb_dict:
-            emb_dict[utt] = {}
-            emb_dict[utt]['sub_seg'] = []
-            emb_dict[utt]['embs'] = []
-        emb_dict[utt]['sub_seg'].append(sub_seg_id)
-        emb_dict[utt]['embs'].append(emb)
-    subsegs_list = []
-    embeddings_list = []
-    for utt, utt_emb_dict in emb_dict.items():
-        subsegs_list.append(utt_emb_dict['sub_seg'])
-        embeddings_list.append(np.stack(utt_emb_dict['embs']))
-    return subsegs_list, embeddings_list
-
-
 def cluster(embeddings, n_neighbors=16, min_dist=0.05):
     # Fallback
     if len(embeddings) <= 2:
         return [0] * len(embeddings)
+
+    import hdbscan
+    import umap
 
     umap_embeddings = umap.UMAP(n_components=min(32, len(embeddings) - 2),
                                 metric='cosine',
@@ -244,12 +221,15 @@ def cluster(embeddings, n_neighbors=16, min_dist=0.05):
     return labels
 
 
-if __name__ == '__main__':
+def main():
+    set_single_thread_env()
     args = get_args()
 
     subsegs_list, embeddings_list = read_emb(args.scp)
 
-    os.makedirs(os.path.dirname(args.output), exist_ok=True)
+    out_dir = os.path.dirname(args.output)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
 
     n_neighbors, min_dist = int(args.n_neighbors), float(args.min_dist)
 
@@ -258,10 +238,13 @@ if __name__ == '__main__':
                                     min_dist=min_dist)
 
     with concurrent.futures.ProcessPoolExecutor() as executor:
-        with open(args.output, 'w') as fd:
+        with open(args.output, 'w', encoding='utf-8') as fd:
             for (subsegs, labels) in zip(subsegs_list,
                                          executor.map(run_cluster,
                                                       embeddings_list)):
-                [print(subseg,
-                       label,
-                       file=fd) for (subseg, label) in zip(subsegs, labels)]
+                for (subseg, label) in zip(subsegs, labels):
+                    print(subseg, label, file=fd)
+
+
+if __name__ == '__main__':
+    main()

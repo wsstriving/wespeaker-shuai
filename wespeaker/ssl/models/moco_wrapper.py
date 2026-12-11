@@ -2,9 +2,12 @@
 
 # This source code is licensed under the MIT license found in the
 # LICENSE file in the root directory of this source tree.
+import copy
+
 import torch
 import torch.nn as nn
-import copy
+
+from wespeaker.models.speaker_model import extract_embedding_from_outputs
 """
 Directly copied from
   https://github.com/facebookresearch/moco/blob/main/moco/builder.py
@@ -147,7 +150,7 @@ class MoCo(nn.Module):
         """
 
         # compute query features
-        q = self.encoder_q(input_q)  # queries: NxC
+        q = extract_embedding_from_outputs(self.encoder_q(input_q))
         q = self.encoder_q.mlp(q)
         q = nn.functional.normalize(q, dim=1)
 
@@ -158,7 +161,7 @@ class MoCo(nn.Module):
             # shuffle for making use of BN
             input_k, idx_unshuffle = self._batch_shuffle_ddp(input_k)
 
-            k = self.encoder_k(input_k)  # keys: NxC
+            k = extract_embedding_from_outputs(self.encoder_k(input_k))
             k = self.encoder_k.mlp(k)
             k = nn.functional.normalize(k, dim=1)
 
