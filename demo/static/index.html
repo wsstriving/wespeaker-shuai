@@ -256,29 +256,96 @@
       box-shadow: 0 8px 20px rgba(0,0,0,0.45);
     }
 
-    /* Diarization Timeline */
-    .swimlanes { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-    .lane {
-      display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; align-items: center;
+    /* Diarization Unified Synchronized Timeline */
+    .tl-toolbar {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap;
+      background: rgba(7, 12, 24, 0.72); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 12px; margin-bottom: 10px;
     }
-    .lane-label { font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 7px; font-family: var(--mono); }
-    .lane-track {
-      position: relative; height: 34px; border-radius: 8px;
-      background: rgba(7, 12, 24, 0.85); border: 1px solid var(--border); overflow: hidden;
+    .tl-zoom-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tl-zoom-btn.active-zoom {
+      background: rgba(34, 211, 238, 0.2); border-color: var(--cyan); color: #fff;
     }
+    .tl-shell {
+      display: grid; grid-template-columns: 126px minmax(0, 1fr);
+      border: 1px solid var(--border); border-radius: 12px;
+      background: #070c18; overflow: hidden;
+    }
+    .tl-headers {
+      background: rgba(11, 18, 34, 0.96);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      z-index: 6;
+    }
+    .tl-hdr {
+      display: flex; align-items: center; gap: 7px;
+      padding: 0 10px; font-size: 11.5px; font-weight: 700;
+      font-family: var(--mono); color: var(--muted);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+      box-sizing: border-box; flex-shrink: 0;
+    }
+    .tl-hdr:last-child { border-bottom: none; }
+    .tl-hdr.spk-hdr { color: var(--text); }
+    .tl-viewport {
+      overflow-x: auto; overflow-y: hidden;
+      position: relative;
+      scrollbar-color: rgba(56, 189, 248, 0.45) #070c18;
+      scrollbar-width: thin;
+    }
+    .tl-viewport::-webkit-scrollbar { height: 9px; }
+    .tl-viewport::-webkit-scrollbar-track { background: #070c18; }
+    .tl-viewport::-webkit-scrollbar-thumb {
+      background: rgba(56, 189, 248, 0.35); border-radius: 999px;
+    }
+    .tl-viewport::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.6); }
+    .tl-stack {
+      position: relative; display: flex; flex-direction: column;
+      min-width: 100%;
+    }
+    .tl-row {
+      position: relative; width: 100%;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+      box-sizing: border-box; flex-shrink: 0;
+    }
+    .tl-row:last-child { border-bottom: none; }
+    .tl-ruler {
+      height: 26px; background: rgba(15, 23, 42, 0.72);
+      cursor: pointer; user-select: none;
+    }
+    .tl-tick {
+      position: absolute; top: 0; bottom: 0;
+      border-left: 1px solid rgba(148, 163, 184, 0.26);
+      padding-left: 4px; font-size: 10px; font-family: var(--mono);
+      color: #94a3b8; display: flex; align-items: center;
+      pointer-events: none; white-space: nowrap;
+    }
+    .tl-gridline {
+      position: absolute; top: 26px; bottom: 0; width: 1px;
+      background: rgba(148, 163, 184, 0.06); pointer-events: none; z-index: 1;
+    }
+    .tl-wave-row { height: 88px; cursor: pointer; }
+    .tl-spec-row { height: 74px; cursor: pointer; }
+    .tl-comb-row { height: 32px; background: rgba(11, 18, 34, 0.65); }
+    .tl-lane-row { height: 36px; background: rgba(7, 12, 24, 0.9); }
     .seg-block {
-      position: absolute; top: 4px; bottom: 4px; border-radius: 6px;
-      cursor: pointer; transition: filter 0.15s, transform 0.12s;
+      position: absolute; top: 4px; bottom: 4px; border-radius: 5px;
+      cursor: pointer; transition: filter 0.14s, transform 0.1s;
       display: flex; align-items: center; justify-content: center;
       font-size: 10px; font-family: var(--mono); color: #060913; font-weight: 800;
-      overflow: hidden; white-space: nowrap;
+      overflow: hidden; white-space: nowrap; z-index: 2; padding: 0 4px;
     }
-    .seg-block:hover { filter: brightness(1.18); transform: scaleY(1.06); }
-    .seg-block.active-play { outline: 2px solid #fff; z-index: 3; }
-    .playhead-line {
+    .seg-block:hover { filter: brightness(1.18); transform: scaleY(1.06); z-index: 4; }
+    .seg-block.active-play { outline: 2px solid #fff; z-index: 5; }
+    .tl-playhead {
       position: absolute; top: 0; bottom: 0; width: 2px;
-      background: #fff; box-shadow: 0 0 8px #22d3ee;
-      pointer-events: none; z-index: 5; left: 0%;
+      background: #ffffff; box-shadow: 0 0 10px #22d3ee, 0 0 3px #fff;
+      pointer-events: none; z-index: 8; left: 0%;
+    }
+    .tl-playhead::before {
+      content: ""; position: absolute; top: 0; left: -5px;
+      border-left: 6px solid transparent; border-right: 6px solid transparent;
+      border-top: 8px solid #22d3ee;
     }
     .ratio-bar {
       height: 14px; border-radius: 999px; overflow: hidden; display: flex;
@@ -611,25 +678,53 @@
 
       <div class="card" id="diar-results-card">
         <div class="card-header">
-          <h2 class="card-title">Interactive "Who Spoke When" Timeline</h2>
-          <span class="card-desc" style="margin:0">Click any colored speech block below to jump &amp; play that exact speaker turn!</span>
+          <h2 class="card-title">Synchronized "Who Spoke When" Multi-Track Timeline</h2>
+          <span class="pill amber" id="diar-now-speaking">Ready · Click any segment or waveform to play</span>
         </div>
 
         <audio id="player-diar" class="native-audio" controls></audio>
 
-        <div class="canvas-box" id="diar-wave-box" style="cursor:pointer">
-          <span class="canvas-label">Full Conversation Waveform (Click to Seek)</span>
-          <canvas id="diar-wave" class="viz" data-h="82" style="height:82px"></canvas>
-          <div class="playhead-line" id="diar-playhead-wave"></div>
+        <div class="tl-toolbar">
+          <div class="tl-zoom-group">
+            <span style="font-size:11.5px;color:var(--muted);font-weight:600;margin-right:4px">TIMELINE ZOOM</span>
+            <button class="btn sm tl-zoom-btn active-zoom" data-zoom="1" onclick="setDiarZoom(1)">Fit 1×</button>
+            <button class="btn sm tl-zoom-btn" data-zoom="2" onclick="setDiarZoom(2)">2×</button>
+            <button class="btn sm tl-zoom-btn" data-zoom="4" onclick="setDiarZoom(4)">4×</button>
+            <button class="btn sm tl-zoom-btn" data-zoom="8" onclick="setDiarZoom(8)">8×</button>
+            <input type="range" id="diar-zoom-slider" min="1" max="10" step="0.5" value="1"
+              style="width:110px;margin-left:6px" oninput="setDiarZoom(parseFloat(this.value))" />
+            <span class="pill" id="diar-zoom-label">1.0×</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+              <input type="checkbox" id="diar-follow" checked style="accent-color:var(--cyan)" />
+              <span>Auto-follow playhead</span>
+            </label>
+            <span style="font-family:var(--mono);font-size:11px">Scroll horizontally when zoomed</span>
+          </div>
         </div>
 
-        <div class="canvas-box">
-          <span class="canvas-label">80-Bin Kaldi Log-Mel Spectrogram</span>
-          <canvas id="diar-spec" class="viz" height="72" style="height:72px"></canvas>
+        <div id="diar-empty" class="empty-hint">
+          Click <strong>Run Diarization</strong> to align waveform, spectrogram &amp; speaker turns on one synchronized timeline.
         </div>
 
-        <div class="swimlanes" id="diar-swimlanes">
-          <div class="empty-hint">Click <strong>Run Diarization</strong> to segment &amp; cluster speakers on the timeline.</div>
+        <div class="tl-shell" id="diar-tl-shell" style="display:none">
+          <div class="tl-headers" id="tl-headers"></div>
+          <div class="tl-viewport" id="tl-viewport">
+            <div class="tl-stack" id="tl-stack">
+              <div class="tl-row tl-ruler" id="tl-ruler" onclick="seekTimeline(event)"></div>
+              <div class="tl-row tl-wave-row" id="diar-wave-box" onclick="seekTimeline(event)">
+                <canvas id="diar-wave" class="viz" data-h="88" style="height:88px"></canvas>
+              </div>
+              <div class="tl-row tl-spec-row" id="diar-spec-box" onclick="seekTimeline(event)">
+                <canvas id="diar-spec" class="viz" height="74" style="height:74px"></canvas>
+              </div>
+              <div class="tl-row tl-comb-row" id="tl-combined"></div>
+              <div id="diar-swimlanes"></div>
+              <div id="tl-gridlines"></div>
+              <div class="tl-playhead" id="tl-playhead"></div>
+            </div>
+          </div>
         </div>
 
         <div id="diar-breakdown" style="display:none;margin-top:18px;padding-top:14px;border-top:1px solid var(--border)">
@@ -664,6 +759,7 @@
       verifyData: null,
       identifyData: null,
       diarData: null,
+      diarZoom: 1,
       matrixMeta: null,
       rec: { active: false, slot: null, ctx: null, stream: null, proc: null, chunks: [], sr: 16000 },
     };
@@ -914,16 +1010,19 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      // VAD active speech highlight bands
+      // VAD or speaker-colored highlight bands
       if (vadSegments && duration > 0) {
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
         for (const seg of vadSegments) {
           const x0 = (seg.start / duration) * w;
           const x1 = (seg.end / duration) * w;
-          ctx.fillRect(x0, 0, Math.max(2, x1 - x0), h);
-          ctx.fillStyle = 'rgba(16, 185, 129, 0.55)';
-          ctx.fillRect(x0, h - 3, Math.max(2, x1 - x0), 3);
-          ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+          const bw = Math.max(2, x1 - x0);
+          const col = (seg.speaker_id !== undefined)
+            ? PALETTE[seg.speaker_id % PALETTE.length]
+            : '#10b981';
+          ctx.fillStyle = col + '2b';
+          ctx.fillRect(x0, 0, bw, h);
+          ctx.fillStyle = col + 'aa';
+          ctx.fillRect(x0, h - 3, bw, 3);
         }
       }
 
@@ -1385,6 +1484,56 @@
       }
     }
 
+    function setDiarZoom(zoom) {
+      state.diarZoom = Math.max(1, Math.min(10, zoom));
+      document.getElementById('diar-zoom-slider').value = state.diarZoom;
+      document.getElementById('diar-zoom-label').textContent = state.diarZoom.toFixed(1) + '×';
+      document.querySelectorAll('.tl-zoom-btn').forEach(b => {
+        b.classList.toggle('active-zoom', parseFloat(b.dataset.zoom) === state.diarZoom);
+      });
+      if (state.diarData) layoutDiarTimeline(state.diarData);
+    }
+
+    function seekTimeline(ev) {
+      if (!state.diarData) return;
+      const stack = document.getElementById('tl-stack');
+      const rect = stack.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const player = document.getElementById('player-diar');
+      player.currentTime = ratio * state.diarData.duration;
+      player.play();
+    }
+
+    function layoutDiarTimeline(data) {
+      const vp = document.getElementById('tl-viewport');
+      const stack = document.getElementById('tl-stack');
+      const baseW = vp.clientWidth || 960;
+      const trackW = Math.round(baseW * state.diarZoom);
+      stack.style.width = trackW + 'px';
+
+      // Build time ruler ticks + subtle vertical gridlines
+      const dur = Math.max(data.duration, 0.1);
+      const pxPerSec = trackW / dur;
+      const stepOptions = [0.5, 1, 2, 5, 10, 15, 30, 60];
+      const tickStep = stepOptions.find(s => s * pxPerSec >= 64) || 60;
+      let rulerHtml = '';
+      let gridHtml = '';
+      for (let t = 0; t <= dur + 1e-6; t += tickStep) {
+        const pct = (t / dur) * 100;
+        const label = t >= 60
+          ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+          : `${t.toFixed(tickStep < 1 ? 1 : 0)}s`;
+        rulerHtml += `<div class="tl-tick" style="left:${pct.toFixed(4)}%">${label}</div>`;
+        if (t > 0) gridHtml += `<div class="tl-gridline" style="left:${pct.toFixed(4)}%"></div>`;
+      }
+      document.getElementById('tl-ruler').innerHTML = rulerHtml;
+      document.getElementById('tl-gridlines').innerHTML = gridHtml;
+
+      // Redraw pixel-aligned waveform (with speaker-colored bands!) & spectrogram at exact trackW
+      drawWaveform('diar-wave', data.waveform, data.segments, data.duration, '#e2e8f0');
+      drawSpectrogram('diar-spec', data.spectrogram);
+    }
+
     function renderDiarization(data) {
       const player = document.getElementById('player-diar');
       player.src = data.audio_url;
@@ -1394,41 +1543,58 @@
         `<span class="pill">${data.num_turns} Turns</span>` +
         `<span class="pill violet">${data.infer_ms} ms</span>`;
 
-      drawWaveform('diar-wave', data.waveform, data.segments, data.duration, '#38bdf8');
-      drawSpectrogram('diar-spec', data.spectrogram);
+      document.getElementById('diar-empty').style.display = 'none';
+      document.getElementById('diar-tl-shell').style.display = 'grid';
 
-      // Click on waveform to seek
-      document.getElementById('diar-wave-box').onclick = ev => {
-        const rect = ev.currentTarget.getBoundingClientRect();
-        const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-        player.currentTime = ratio * data.duration;
-        player.play();
-      };
+      // Left fixed header column (exact row heights matching right tracks!)
+      let headersHtml =
+        `<div class="tl-hdr" style="height:26px">TIME</div>` +
+        `<div class="tl-hdr" style="height:88px">WAVEFORM</div>` +
+        `<div class="tl-hdr" style="height:74px">MEL FBANK</div>` +
+        `<div class="tl-hdr" style="height:32px;color:var(--cyan)">ALL TURNS</div>`;
+      headersHtml += data.speakers.map(spk => {
+        const col = PALETTE[spk.speaker_id % PALETTE.length];
+        return `<div class="tl-hdr spk-hdr" style="height:36px"><span class="dot" style="background:${col}"></span>${spk.speaker}</div>`;
+      }).join('');
+      document.getElementById('tl-headers').innerHTML = headersHtml;
 
-      // Render per-speaker swimlanes
+      // Combined all-speakers overview ribbon
+      document.getElementById('tl-combined').innerHTML = data.segments.map(s => {
+        const col = PALETTE[s.speaker_id % PALETTE.length];
+        const left = (s.start / data.duration) * 100;
+        const width = Math.max(0.35, (s.duration / data.duration) * 100);
+        return `<div class="seg-block" data-start="${s.start}" data-end="${s.end}"
+          style="left:${left.toFixed(4)}%;width:${width.toFixed(4)}%;background:${col}"
+          title="${s.speaker}: ${s.start.toFixed(2)}s – ${s.end.toFixed(2)}s (${s.duration.toFixed(2)}s)"
+          onclick="playTurn(${s.start}, ${s.end})">S${s.speaker_id + 1}</div>`;
+      }).join('');
+
+      // Per-speaker aligned swimlanes (exact same 0%..100% coordinate space!)
       const lanesEl = document.getElementById('diar-swimlanes');
-      if (!data.segments.length) {
-        lanesEl.innerHTML = '<div class="empty-hint">No speech segments detected.</div>';
-        return;
-      }
       lanesEl.innerHTML = data.speakers.map(spk => {
         const col = PALETTE[spk.speaker_id % PALETTE.length];
         const blocks = data.segments
           .filter(s => s.speaker_id === spk.speaker_id)
           .map(s => {
             const left = (s.start / data.duration) * 100;
-            const width = Math.max(0.6, (s.duration / data.duration) * 100);
+            const width = Math.max(0.35, (s.duration / data.duration) * 100);
             return `<div class="seg-block" data-start="${s.start}" data-end="${s.end}"
-              style="left:${left.toFixed(3)}%;width:${width.toFixed(3)}%;background:${col}"
+              style="left:${left.toFixed(4)}%;width:${width.toFixed(4)}%;background:${col}"
               title="${spk.speaker}: ${s.start.toFixed(2)}s – ${s.end.toFixed(2)}s (${s.duration.toFixed(2)}s)"
-              onclick="playTurn(${s.start}, ${s.end})">${width > 5 ? s.duration.toFixed(1) + 's' : ''}</div>`;
+              onclick="playTurn(${s.start}, ${s.end})">${s.duration >= 1.2 ? s.duration.toFixed(1) + 's' : ''}</div>`;
           }).join('');
-        return `
-          <div class="lane">
-            <div class="lane-label"><span class="dot" style="background:${col}"></span>${spk.speaker}</div>
-            <div class="lane-track">${blocks}<div class="playhead-line diar-ph"></div></div>
-          </div>`;
+        return `<div class="tl-row tl-lane-row">${blocks}</div>`;
       }).join('');
+
+      // Auto-choose smart default zoom for longer clips (>35s -> 2x so turns are spacious & scrollable)
+      const autoZoom = data.duration > 40 ? 2 : 1;
+      state.diarZoom = autoZoom;
+      document.getElementById('diar-zoom-slider').value = autoZoom;
+      document.getElementById('diar-zoom-label').textContent = autoZoom.toFixed(1) + '×';
+      document.querySelectorAll('.tl-zoom-btn').forEach(b => {
+        b.classList.toggle('active-zoom', parseFloat(b.dataset.zoom) === autoZoom);
+      });
+      layoutDiarTimeline(data);
 
       // Talk-time breakdown
       document.getElementById('diar-breakdown').style.display = 'block';
@@ -1451,15 +1617,33 @@
       }).join('');
       document.getElementById('diar-rttm').textContent = data.rttm;
 
-      // Sync playhead across waveform & all swimlanes
+      // Single unified playhead + smooth auto-follow scroll + live current-speaker pill
       player.ontimeupdate = () => {
-        const pct = data.duration > 0 ? (player.currentTime / data.duration) * 100 : 0;
-        document.getElementById('diar-playhead-wave').style.left = pct.toFixed(3) + '%';
-        document.querySelectorAll('.diar-ph').forEach(el => { el.style.left = pct.toFixed(3) + '%'; });
-        document.querySelectorAll('.seg-block').forEach(el => {
+        const t = player.currentTime;
+        const pct = data.duration > 0 ? (t / data.duration) * 100 : 0;
+        document.getElementById('tl-playhead').style.left = pct.toFixed(4) + '%';
+
+        let activeSpk = null;
+        document.querySelectorAll('#diar-tl-shell .seg-block').forEach(el => {
           const s = parseFloat(el.dataset.start), e = parseFloat(el.dataset.end);
-          el.classList.toggle('active-play', player.currentTime >= s && player.currentTime <= e);
+          const on = t >= s && t <= e;
+          el.classList.toggle('active-play', on);
         });
+        for (const seg of data.segments) {
+          if (t >= seg.start && t <= seg.end) { activeSpk = seg.speaker; break; }
+        }
+        const pill = document.getElementById('diar-now-speaking');
+        pill.textContent = activeSpk
+          ? `● Now Speaking: ${activeSpk} · ${t.toFixed(2)}s / ${data.duration.toFixed(1)}s`
+          : `Silence / Pause · ${t.toFixed(2)}s / ${data.duration.toFixed(1)}s`;
+
+        if (document.getElementById('diar-follow').checked && state.diarZoom > 1) {
+          const vp = document.getElementById('tl-viewport');
+          const stack = document.getElementById('tl-stack');
+          const playX = (pct / 100) * stack.clientWidth;
+          const targetScroll = Math.max(0, playX - vp.clientWidth * 0.42);
+          vp.scrollTo({ left: targetScroll, behavior: 'auto' });
+        }
       };
     }
 

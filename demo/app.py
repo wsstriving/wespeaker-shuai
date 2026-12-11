@@ -607,9 +607,9 @@ class EngineManager:
                 speakers_summary.append(item)
 
             envelope = _compute_waveform_envelope(
-                pcm_mono.squeeze(0).numpy(), n_bins=420
+                pcm_mono.squeeze(0).numpy(), n_bins=900
             )
-            spec = _compute_fbank_spectrogram(pcm_mono, sr, max_frames=220)
+            spec = _compute_fbank_spectrogram(pcm_mono, sr, max_frames=480)
 
             return {
                 "clip_id": clip_id,
