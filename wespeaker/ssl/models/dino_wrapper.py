@@ -107,11 +107,30 @@ class DINOHead(nn.Module):
             layers.append(nn.Linear(hidden_dim, bottleneck_dim))
             self.mlp = nn.Sequential(*layers)
         self.apply(self._init_weights)
-        self.last_layer = nn.utils.weight_norm(
+        self.last_layer = nn.utils.parametrizations.weight_norm(
             nn.Linear(bottleneck_dim, out_dim, bias=False))
-        self.last_layer.weight_g.data.fill_(1)
+        with torch.no_grad():
+            self.last_layer.parametrizations.weight.original0.fill_(1)
         if norm_last_layer:
-            self.last_layer.weight_g.requires_grad = False
+            self.last_layer.parametrizations.weight.original0.requires_grad = (
+                False)
+        self._register_load_state_dict_pre_hook(
+            self._remap_legacy_weight_norm_state_dict)
+
+    @staticmethod
+    def _remap_legacy_weight_norm_state_dict(state_dict, prefix,
+                                             local_metadata, strict,
+                                             missing_keys, unexpected_keys,
+                                             error_msgs):
+        """Remap checkpoints saved with legacy ``nn.utils.weight_norm``."""
+        legacy_g = f"{prefix}last_layer.weight_g"
+        legacy_v = f"{prefix}last_layer.weight_v"
+        new_g = f"{prefix}last_layer.parametrizations.weight.original0"
+        new_v = f"{prefix}last_layer.parametrizations.weight.original1"
+        if legacy_g in state_dict and new_g not in state_dict:
+            state_dict[new_g] = state_dict.pop(legacy_g)
+        if legacy_v in state_dict and new_v not in state_dict:
+            state_dict[new_v] = state_dict.pop(legacy_v)
 
     def _init_weights(self, m):
         if isinstance(m, nn.Linear):

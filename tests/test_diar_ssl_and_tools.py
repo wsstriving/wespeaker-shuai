@@ -14,6 +14,7 @@
 
 import copy
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +27,7 @@ from wespeaker.diar.utils import (
     subsegment,
 )
 from wespeaker.models.ecapa_tdnn import ECAPA_TDNN_GLOB_c512
-from wespeaker.ssl.models.dino_wrapper import DINO
+from wespeaker.ssl.models.dino_wrapper import DINO, DINOHead
 from wespeaker.ssl.models.simclr_wrapper import SimCLR
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -108,6 +109,49 @@ def test_ssl_simclr_and_dino_with_tuple_returning_backbone():
         epoch=0,
     )
     assert torch.isfinite(loss)
+
+
+def test_dino_head_parametrizations_weight_norm_and_legacy_checkpoint():
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        head = DINOHead(
+            in_dim=32,
+            out_dim=16,
+            hidden_dim=32,
+            bottleneck_dim=8,
+            norm_last_layer=True,
+        )
+    future_warnings = [
+        w for w in caught if issubclass(w.category, FutureWarning)
+    ]
+    assert not future_warnings
+    assert not head.last_layer.parametrizations.weight.original0.requires_grad
+
+    # Build a legacy state_dict using weight_g / weight_v keys and ensure
+    # strict=True loading remaps them cleanly with identical forward outputs.
+    x = torch.randn(3, 32)
+    head.eval()
+    expected = head(x)
+
+    legacy_sd = {}
+    for k, v in head.state_dict().items():
+        if k == "last_layer.parametrizations.weight.original0":
+            legacy_sd["last_layer.weight_g"] = v.clone()
+        elif k == "last_layer.parametrizations.weight.original1":
+            legacy_sd["last_layer.weight_v"] = v.clone()
+        else:
+            legacy_sd[k] = v.clone()
+
+    head2 = DINOHead(
+        in_dim=32,
+        out_dim=16,
+        hidden_dim=32,
+        bottleneck_dim=8,
+        norm_last_layer=True,
+    )
+    head2.load_state_dict(legacy_sd, strict=True)
+    head2.eval()
+    assert torch.allclose(head2(x), expected, atol=1e-6)
 
 
 def test_ssl_dataset_does_not_mutate_configs(tmp_path):
